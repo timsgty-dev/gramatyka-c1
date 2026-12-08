@@ -435,7 +435,7 @@ function startPractice(o){
   showItem();
 }
 function startTest(o){
-  sess = {kind:'test', mode:'test', title:o.title, back:o.back, n:o.n, full:o.full, limit:o.limit, lesson:o.lesson, round:o.round, q:o.ids.map(id => ({id})), i:0, ans:[], start:Date.now()};
+  sess = {kind:'test', mode:'test', title:o.title, back:o.back, n:o.n, full:o.full, limit:o.limit, lesson:o.lesson, round:o.round, tag:o.tag, q:o.ids.map(id => ({id})), i:0, ans:[], start:Date.now()};
   /* Задание 5, как на экзамене: общий банк выражений, каждое один раз, 2 лишних */
   const c5 = o.ids.filter(id => ITEMS[id].n === 5);
   if (c5.length >= 2) {
@@ -563,6 +563,7 @@ function finishTest(){
   if (s.lesson) return lessonReview(s);
   roundDone(s.round);
   if (s.n) { S.tests.push({n: s.n, score, sec, at: Date.now()}); if (S.tests.length > 300) S.tests = S.tests.slice(-300); save(); }
+  if (s.tag) { S.tests.push({n: s.tag, score, max, sec, at: Date.now()}); save(); }
   if (s.full) { S.tests.push({n: 'full', score, max, sec, at: Date.now(), by}); save(); }
   const scale = s.full ? 40 : 5, sc = s.full ? score : score, thr = scale * 0.6;
   const breakdown = Object.keys(by).length > 1 ? '<div class="scroll"><table class="tbl" style="margin-top:12px"><tr><th>Тип</th><th>Баллы</th></tr>' + Object.keys(by).map(n => '<tr><td>' + (n == 9 ? 'Слово в контексте' : n + '. ' + esc(modOf(+n).title)) + '</td><td class="' + (by[n][0] / by[n][1] >= .6 ? 'good' : 'bad') + '">' + by[n][0] + ' / ' + by[n][1] + '</td></tr>').join('') + '</table></div>' : '';
@@ -998,43 +999,76 @@ function startReview(d, o){ o = o || {};
   sess = {kind:'practice', mode:'review', title:'Повтор ошибок', back: o.back || '#review', q, i:0, right:0, total:q.length, log:[], round: o.round};
   showItem();
 }
+const PARTCLS = n => n === 9 ? 'q-green' : 'q-red';
+const DOW_IN = ['в воскресенье','в понедельник','во вторник','в среду','в четверг','в пятницу','в субботу'];
+function whenTxt(d){ const t = today(), k = d - t; if (k <= 0) return 'сегодня'; if (k === 1) return 'завтра'; if (k < 7) { const x = new Date(); x.setDate(x.getDate() + k); return DOW_IN[x.getDay()]; } return 'через ' + plural(k, 'день', 'дня', 'дней'); }
 function viewReview(){
   const d = due(), cd = cardsDue(), t = today(), rqd = rqDue();
-  const all = Object.keys(S.items).filter(id => ITEMS[id] && S.items[id].b > 0);
-  const learned = Object.keys(S.items).filter(id => S.items[id].m && !(S.items[id].b > 0)).length;
-  const soon = all.filter(id => S.items[id].d > t).sort((x, y) => S.items[x].d - S.items[y].d);
+  const all = Object.keys(S.items).filter(id => ITEMS[id] && S.items[id].b > 0), rqAll = Object.keys(S.rq).filter(k => S.rq[k].b > 0 && rqData(k));
+  const learned = Object.keys(S.items).filter(id => S.items[id].m && !(S.items[id].b > 0)).length + Object.keys(S.rq).filter(k => S.rq[k].c && !(S.rq[k].b > 0) && S.rq[k].n > 1).length;
+  const errN = d.length + rqd.length, min = Math.max(2, Math.round((d.length * 30 + rqd.length * 40 + cd.length * 8) / 60));
+  const next = all.map(id => S.items[id].d).concat(rqAll.map(k => S.rq[k].d)).filter(x => x > t).sort((a, b) => a - b)[0];
+  const steps = [1, 2, 3, 4, 5].map(b => all.filter(id => S.items[id].b === b).length + rqAll.filter(k => S.rq[k].b === b).length), mx = Math.max(1, ...steps, learned);
   const byMod = MODS.map(m => [m, all.filter(id => ITEMS[id].n === m.n).length]).filter(x => x[1]);
-  app.innerHTML = '<h1>Повтор</h1><p class="sub">Только то, что ты ещё не знаешь. Пять шагов в разные дни, и задание выучено. Ошибка откатывает на шаг-два назад, а иногда вместо старого задания придёт родственное на то же правило.</p>' +
-    (finalRun() ? '<div class="finalrun"><b>Финальный прогон.</b> До экзамена меньше двух недель: выученные задания возвращаются по одному разу.</div>' : '') +
-    (d.length ? '<a class="cta" href="#" id="gr"><b>Ошибки в заданиях: ' + d.length + '</b><span>грамматика и слово в контексте</span></a>' : '') +
-    (rqd.length ? '<a class="cta" href="#" id="rqb"><b>Чтение и слушание: ' + rqd.length + '</b><span>вопросы, на которые ты ответил неверно</span></a>' : '') +
-    (cd.length ? '<a class="cta" href="#" id="vc"><b>Слова: ' + cd.length + '</b><span>карточки на сегодня</span></a>' : '') +
-    (!d.length && !cd.length && !rqd.length ? '<div class="empty"><b>На сегодня всё повторено</b>' + (soon.length ? 'Следующие задания вернутся ' + (S.items[soon[0]].d - t === 1 ? 'завтра' : 'через ' + plural(S.items[soon[0]].d - t, 'день', 'дня', 'дней')) + '.' : 'Ошибки появятся после первых тренировок.') + '</div>' : '') +
-    '<div class="stat"><div><b>' + all.length + '</b><span>ошибок в банке</span></div><div><b>' + learned + '</b><span>исправлено навсегда</span></div></div>' +
-    (byMod.length ? '<h2>Где ошибки</h2><ul class="res">' + byMod.map(([m, c]) => '<li><a href="#m' + m.n + '-train">' + (m.n === 9 ? '' : m.n + '. ') + esc(m.title) + '</a>: ' + c + '</li>').join('') + '</ul>' : '');
-  const g = document.getElementById('gr'); if (g) g.onclick = e => { e.preventDefault(); startReview(d); };
-  const rb = document.getElementById('rqb'); if (rb) rb.onclick = e => { e.preventDefault(); startRQ(rqd); };
-  const v = document.getElementById('vc'); if (v) v.onclick = e => { e.preventDefault(); startCards(shuffle(cd).slice(0, 40), 'Повтор слов', '#review'); };
+  const hero = (errN || cd.length)
+    ? '<section class="rvhero"><div class="rvl">На сегодня</div><div class="rvn">' + [errN ? plural(errN, 'ошибка', 'ошибки', 'ошибок') : '', cd.length ? plural(cd.length, 'слово', 'слова', 'слов') : ''].filter(Boolean).join(' и ') + '</div><div class="rvm">около ' + min + ' мин</div>' +
+      '<button class="btn light wide" id="go">Начать</button>' +
+      '<div class="rvsub">' + (d.length ? '<button class="rvchip" id="gr">' + ico('abc') + 'Задания · ' + d.length + '</button>' : '') + (rqd.length ? '<button class="rvchip" id="rqb">' + ico('book') + 'Чтение и слушание · ' + rqd.length + '</button>' : '') + (cd.length ? '<button class="rvchip" id="vc">' + ico('cards') + 'Слова · ' + cd.length + '</button>' : '') + '</div></section>'
+    : '<section class="rvhero calm"><div class="rvl">На сегодня</div><div class="rvn">Всё повторено</div><div class="rvm">' + (next ? 'Следующие ошибки вернутся ' + whenTxt(next) + '.' : 'Ошибки появятся здесь после первых заданий.') + '</div><button class="btn light wide" id="new">Потренировать новое</button></section>';
+  app.innerHTML = '<h1>Повтор</h1><p class="sub">Здесь возвращаются твои ошибки и слова, пока ты их не запомнишь.</p>' +
+    (finalRun() ? '<div class="finalrun"><b>Финальный прогон.</b> До экзамена меньше двух недель: выученные задания вернутся по одному разу.</div>' : '') + hero +
+    '<div class="shead"><h2>Лесенка</h2><span>' + plural(all.length + rqAll.length, 'ошибка', 'ошибки', 'ошибок') + ' в работе</span></div>' +
+    '<div class="ladder">' + steps.map((c, k) => '<div class="lstep"><div class="lcol">' + (c ? '<i style="height:' + Math.round(c / mx * 100) + '%"></i>' : '') + '</div><b>' + c + '</b><span>шаг ' + (k + 1) + '</span></div>').join('') +
+      '<div class="lstep done"><div class="lcol">' + (learned ? '<i style="height:' + Math.round(learned / mx * 100) + '%"></i>' : '') + '</div><b>' + learned + '</b><span>выучено</span></div></div>' +
+    (byMod.length ? '<div class="shead"><h2>Где ошибки</h2><span>нажми, чтобы прорешать</span></div><div class="echips">' + byMod.map(([m, c]) => '<button class="echip ' + PARTCLS(m.n) + '" data-n="' + m.n + '"><b>' + c + '</b>' + (m.n === 9 ? 'Слово в контексте' : esc(m.title)) + '</button>').join('') + '</div>' : '') +
+    '<details class="howto"><summary>Как это работает</summary><ul>' +
+      '<li>' + ico('check') + '<span><b>Пять шагов.</b> Задание возвращается через 1, 3, 7, 16 и 35 дней. Пять верных ответов, и оно выучено.</span></li>' +
+      '<li>' + ico('bolt') + '<span><b>Ошибка откатывает</b> на шаг-два назад и вернётся завтра.</span></li>' +
+      '<li>' + ico('abc') + '<span><b>Родственные задания.</b> Иногда вместо старого придёт новое на то же правило, чтобы ты не запоминал ответ наизусть.</span></li></ul></details>';
+  const first = () => d.length ? startReview(d) : rqd.length ? startRQ(rqd) : startCards(shuffle(cd).slice(0, 40), 'Повтор слов', '#review');
+  const on = (id, f) => { const el = document.getElementById(id); if (el) el.onclick = e => { e.preventDefault(); f(); }; };
+  on('go', first); on('gr', () => startReview(d)); on('rqb', () => startRQ(rqd)); on('vc', () => startCards(shuffle(cd).slice(0, 40), 'Повтор слов', '#review'));
+  on('new', () => startPractice(pickWeak()));
+  app.querySelectorAll('.echip').forEach(b => b.onclick = () => { const n = +b.dataset.n; startPractice({ids: shuffle(all.filter(id => ITEMS[id].n === n)).slice(0, 20), title: 'Мои ошибки: ' + modOf(n).title, back: '#review'}); });
 }
 
 /* ================= Проверка ================= */
+function chartMocks(){
+  const P = [['l','Слушание','#c98a00'],['r','Чтение','#18804a'],['g','Грамматика','#d4213d'],['w','Письмо','#2559c9'],['s','Говорение','#6d3fd0']];
+  const M = S.mocks.slice(-6);
+  if (!M.length) return '<div class="empty small"><b>Пока нет пробных</b>После официального варианта впиши баллы, и здесь появится график.</div>';
+  const W = 320, H = 170, L = 26, Rr = 56, T = 10, B = 26, x = i => M.length === 1 ? (L + W - Rr) / 2 : L + i * (W - L - Rr) / (M.length - 1), y = v => T + (40 - v) / 40 * (H - T - B);
+  let g = '<svg class="mchart" viewBox="0 0 ' + W + ' ' + H + '" role="img" aria-label="Баллы пробных экзаменов">';
+  [0, 10, 20, 30, 40].forEach(v => { g += '<line x1="' + L + '" x2="' + (W - Rr) + '" y1="' + y(v) + '" y2="' + y(v) + '" class="gl"/><text x="' + (L - 6) + '" y="' + (y(v) + 4) + '" class="ax" text-anchor="end">' + v + '</text>'; });
+  g += '<line x1="' + L + '" x2="' + (W - Rr) + '" y1="' + y(24) + '" y2="' + y(24) + '" class="thr"/><text x="' + (W - Rr + 6) + '" y="' + (y(24) + 4) + '" class="ax thrt">порог 24</text>';
+  P.forEach(([k, , c]) => { const pts = M.map((m, i) => m[k] == null ? null : [x(i), y(m[k])]).filter(Boolean); if (pts.length > 1) g += '<polyline points="' + pts.map(p => p.join(',')).join(' ') + '" fill="none" stroke="' + c + '" stroke-width="2.5" stroke-linejoin="round"/>'; pts.forEach(p => { g += '<circle cx="' + p[0] + '" cy="' + p[1] + '" r="4" fill="' + c + '"/>'; }); });
+  M.forEach((m, i) => { g += '<text x="' + x(i) + '" y="' + (H - 8) + '" class="ax" text-anchor="' + (M.length > 1 && i === 0 ? 'start' : M.length > 1 && i === M.length - 1 ? 'end' : 'middle') + '">' + fmtDate(m.at) + '</text>'; });
+  g += '</svg>';
+  const lastK = k => S.mocks.filter(m => m[k] != null).slice(-1)[0];
+  return g + '<div class="mleg">' + P.map(([k, n, c]) => { const m = lastK(k); return '<span><i style="background:' + c + '"></i>' + n + ' <b class="' + (!m ? '' : m[k] >= 24 ? 'good' : 'bad') + '">' + (m ? m[k] : '—') + '</b>' + (m && m !== S.mocks[S.mocks.length - 1] ? ' <small>' + fmtDate(m.at) + '</small>' : '') + '</span>'; }).join('') + '</div>';
+}
 function viewCheck(){
-  const fulls = S.tests.filter(t => t.n === 'full').slice(-3).reverse();
-  app.innerHTML = '<h1>Проверка</h1><p class="sub">Без подсказок, с таймером, как на экзамене. Ошибки всё равно уходят в банк.</p>' + reportCard() + '<div class="mods">' +
-    '<button class="mod btnmod" id="full"><span><span class="t">Пробный по грамматике</span><div class="p">все 8 типов · 75 заданий · 60 минут · балл из 40</div></span><span class="arrow">›</span></button>' +
-    '<button class="mod btnmod" id="mix"><span><span class="t">Экспресс-проверка всех тем</span><div class="p">20 заданий: по 2 из каждого типа + слово в контексте · 15 минут</div></span><span class="arrow">›</span></button>' +
-    '<button class="mod btnmod" id="rd"><span><span class="t">Текст на время</span><div class="p">чтение, 12 минут, следующий непрочитанный текст</div></span><span class="arrow">›</span></button>' +
-    '<a class="mod" href="#mocks"><span><span class="t">Мои пробные экзамены</span><div class="p">баллы по 5 частям из официальных вариантов</div></span><span class="arrow">›</span></a>' +
-    '<a class="mod" href="#progress"><span><span class="t">Перенос на другое устройство</span><div class="p">код прогресса, сброс</div></span><span class="arrow">›</span></a></div>' +
-    '' +
-    (fulls.length ? '<h2>Пробные по грамматике</h2><ul class="res">' + fulls.map(t => '<li>' + new Date(t.at).toLocaleDateString('ru-RU') + ': <b class="' + (t.score >= 24 ? 'good' : 'bad') + '">' + t.score + ' / 40</b> за ' + fmtTime(t.sec) + '</li>').join('') + '</ul>' : '');
+  const lastOf = n => S.tests.filter(t => t.n === n).slice(-1)[0];
+  const lr = Object.values(S.read).flat().sort((a, b) => b.at - a.at)[0];
+  const mix = lastOf('mix'), full = lastOf('full');
+  const badge = (v, mx, at, thr) => v == null ? '<span class="tbadge none">ещё не было</span>' : '<span class="tbadge ' + (v / mx >= (thr || .6) ? 'good' : 'bad') + '">' + v + '/' + mx + ' · ' + fmtDate(at) + '</span>';
+  const card = (id, ic, cls, t, dur, when, b) => '<button class="tcard ' + cls + '" id="' + id + '">' + ico(ic) + '<span class="tt"><b>' + t + '</b><span class="tw">' + when + '</span><span class="tm"><span class="tdur">' + dur + '</span>' + b + '</span></span><span class="arrow">›</span></button>';
+  app.innerHTML = '<h1>Проверка</h1><p class="sub">Здесь ты проверяешь уровень как на экзамене: без подсказок и с таймером.</p>' +
+    '<div class="shead"><h2>Проверить себя</h2></div><div class="tcards">' +
+    card('mix', 'bolt', 'q-amber', 'Экспресс-проверка', '15 мин', 'раз в неделю · 20 заданий всех типов', mix ? badge(mix.score, mix.max, mix.at) : badge()) +
+    card('full', 'abc', 'q-red', 'Пробный по грамматике', '60 мин', 'раз в 3–4 недели · 75 заданий, балл из 40', full ? badge(full.score, 40, full.at) : badge()) +
+    card('rd', 'book', 'q-green', 'Текст на время', '12 мин', 'когда есть 15 минут · следующий непрочитанный текст', lr ? badge(lr.score, lr.max, lr.at) : badge()) +
+    '</div>' +
+    '<div class="shead"><h2>Мои результаты</h2><span>официальные варианты</span></div><div class="mbox">' + chartMocks() + '<a class="btn ghost wide" href="#mocks">Вписать баллы официального варианта</a></div>' +
+    '<div class="shead"><h2>Разбор недели</h2></div>' + reportCard() +
+    '<p class="note center"><a href="#progress">Перенос прогресса на другое устройство</a></p>';
   document.getElementById('full').onclick = () => {
     const ids = []; GRAM.forEach(m => ids.push(...shuffle(m.items.map(i => i.id)).slice(0, m.n === 2 ? 5 : 10)));
     startTest({ids, title: 'Пробный по грамматике', back: '#check', full: true, limit: 3600});
   };
   document.getElementById('mix').onclick = () => {
     const ids = []; GRAM.forEach(m => ids.push(...shuffle(m.items.map(i => i.id)).slice(0, 2))); ids.push(...shuffle(LEX.items.map(i => i.id)).slice(0, 4));
-    startTest({ids: shuffle(ids), title: 'Экспресс-проверка', back: '#check', limit: 900});
+    startTest({ids: shuffle(ids), title: 'Экспресс-проверка', back: '#check', limit: 900, tag: 'mix'});
   };
   document.getElementById('rd').onclick = () => { location.hash = '#read-' + pickText().id; };
 }
@@ -1294,27 +1328,41 @@ function copyTxt(t, btn){
   const ok = () => { const o = btn.textContent; btn.textContent = 'Скопировано'; btn.classList.add('copied'); setTimeout(() => { btn.textContent = o; btn.classList.remove('copied'); }, 2500); };
   if (navigator.clipboard) navigator.clipboard.writeText(t).then(ok, () => { prompt('Скопируй текст:', t); }); else prompt('Скопируй текст:', t);
 }
+const MONTHS = ['Январь','Февраль','Март','Апрель','Май','Июнь','Июль','Август','Сентябрь','Октябрь','Ноябрь','Декабрь'];
+function weekTag(i){ const W = WEEK[i] || {}; return W.n ? ['q-red', 'Грамматика'] : W.k === 'mock' ? ['q-amber', 'Пробный'] : W.k === 'diag' ? ['q-blue', 'Все части'] : ['q-violet', 'Финиш']; }
+function ring(v, tot){ const r = 30, c = 2 * Math.PI * r, f = tot ? v / tot : 0; return '<svg class="ring" viewBox="0 0 72 72"><circle cx="36" cy="36" r="' + r + '" class="rbg"/><circle cx="36" cy="36" r="' + r + '" class="rfg" stroke-dasharray="' + (c * f).toFixed(1) + ' ' + c.toFixed(1) + '"/><text x="36" y="34" text-anchor="middle" class="rv">' + v + '</text><text x="36" y="48" text-anchor="middle" class="rt">из ' + tot + '</text></svg>'; }
 function viewPlan(){
-  const W = window.PLAN, c = curWeek(), [dn, tot] = planDone();
-  const extra = (w, i) => { const x = w.s.map((s, k) => s ? [s, k] : null).filter(Boolean).filter(([s, k]) => !(WEEK[i] && WEEK[i].k === 'mock' && k === 0) && !(WEEK[i] && WEEK[i].n && k === 0));
-    return x.length ? '<div class="extra"><div class="k">Если есть свободное время</div>' + x.map(([s, k]) => { const ext = /^http/.test(s[3] || ''), body = '<b>' + esc(s[0]) + (ext ? ' <em class="pdf">PDF ↗</em>' : s[3] ? ' ›' : '') + '</b><span>' + esc(s[1]) + '</span>'; return s[3] ? '<a class="xs" href="' + s[3] + '"' + (ext ? ' target="_blank" rel="noopener"' : '') + '>' + body + '</a>' : '<div class="xs">' + body + '</div>'; }).join('') + '</div>' : ''; };
-  app.innerHTML = '<h1>Путь к C1</h1><p class="sub">Каждая неделя: час теории с Claude, два часа заданий (полтора по теме и полчаса повтора прошлых тем) и полчаса разбора ошибок с Claude. Сделано шагов: ' + dn + ' из ' + tot + '.</p>' +
-    '<div class="progline"><i style="width:' + (dn / tot * 100) + '%"></i></div>' +
-    '<ol class="route">' + W.map((w, i) => {
-      const d = P(w.d), st = weekSteps(i), done = STEPK.filter(k => stepDone(i, k)).length;
-      const cls = ['st', i < c ? 'past' : '', i === c ? 'now' : '', w.mock ? 'mock' : '', done === 3 ? 'full' : ''].join(' ');
-      const bl = blockRounds(i), bd = bl.filter(x => (S.blk[i] || {})[x.id]).length;
-      return '<li class="' + cls + '"><details' + (i === c ? ' open' : '') + '><summary><span class="dot"></span><span class="wk">' + (i + 1) + '</span><span class="wt"><b>' + esc(w.t) + '</b>' + (w.mock ? '<span class="badge2">пробный</span>' : '') + (i === c ? '<span class="here">ты здесь</span>' : '') + '<span class="wd">' + fmtD(d) + ' – ' + fmtD(addD(d, 6)) + ' · ' + done + '/3</span></span></summary>' +
-        '<p class="wg">' + esc(w.g) + '</p>' + STEPK.map(k => { const x = st[k], ext = x.href && /^http/.test(x.href);
-          return '<div class="sess' + (stepDone(i, k) ? ' dn' : '') + '"><input type="checkbox" class="chk" data-k="' + i + '-' + k + '"' + (stepDone(i, k) ? ' checked' : '') + ' aria-label="Сделано"><div><div class="k">' + STEPN[k] + '</div><div class="t">' + esc(x.t) + '</div><div class="o">' + esc(x.o) + (k === 'B' ? ' Раундов: ' + bd + ' из ' + bl.length + '.' : '') + '</div><div class="sbtn">' +
-            (x.claude ? '<button class="btn small" data-cp="' + i + '">Запрос для Claude</button>' : '') +
-            (x.href ? '<a class="btn small ghost" href="' + x.href + '"' + (ext ? ' target="_blank" rel="noopener">Официальный вариант, PDF ↗' : '>' + (k === 'T' ? 'Урок в приложении' : k === 'B' ? 'Открыть блок' : 'Отчёт недели')) + '</a>' : '') + '</div></div></div>'; }).join('') +
-        extra(w, i) + '</details></li>';
-    }).join('') + '<li class="st exam"><div class="summ"><span class="dot"></span><span class="wk">!</span><span class="wt"><b>Экзамен C1</b><span class="wd">10–11 апреля 2027</span></span></div></li></ol>' +
-    '<p class="note">Шаги отмечаются сами: теория после урока в приложении, задания после всех раундов блока, разбор после копирования отчёта. Можно отметить и вручную.</p>';
-  app.querySelectorAll('.chk').forEach(ch => ch.onchange = () => { if (ch.checked) S.plan[ch.dataset.k] = 1; else delete S.plan[ch.dataset.k]; save(); ch.closest('.sess').classList.toggle('dn', ch.checked); });
+  const W = window.PLAN, c = curWeek(), [dn, tot] = planDone(), ns = nextSession(), cw = W[c], st = weekSteps(c);
+  const ICK = {T: 'book', B: 'bolt', R: 'check'}, SN = {T: ['Теория', '1 ч'], B: ['Задания', '2 ч'], R: ['Разбор', '30 мин']};
+  const bl = blockRounds(c), bd = bl.filter(x => (S.blk[c] || {})[x.id]).length;
+  const tile = k => { const x = st[k], done = stepDone(c, k), ext = x.href && /^http/.test(x.href);
+    return '<div class="ptile2' + (done ? ' dn' : '') + (ns && ns[0] === c && ns[1] === k ? ' cur' : '') + '"><button class="pchk" data-k="' + c + '-' + k + '" aria-label="Отметить">' + (done ? '✓' : '') + '</button>' + ico(ICK[k]) +
+      '<b>' + SN[k][0] + '</b><span class="pdur">' + SN[k][1] + '</span><span class="pd">' + esc(k === 'B' ? 'Раунды: ' + bd + ' из ' + bl.length : x.t) + '</span>' +
+      (x.href ? '<a class="pgo" href="' + x.href + '"' + (ext ? ' target="_blank" rel="noopener">PDF ↗' : '>' + (k === 'T' ? 'Урок' : k === 'B' ? 'Открыть' : 'Отчёт') + ' ›') + '</a>' : '') + '</div>'; };
+  const extra = (w, i) => { const x = w.s.map((s2, k) => s2 ? [s2, k] : null).filter(Boolean).filter(([s2, k]) => !(WEEK[i] && (WEEK[i].k === 'mock' || WEEK[i].n) && k === 0));
+    return x.length ? '<details class="extra"><summary>Если есть свободное время · ' + x.length + '</summary>' + x.map(([s2]) => { const ext = /^http/.test(s2[3] || ''), body = '<b>' + esc(s2[0]) + (ext ? ' <em class="pdf">PDF ↗</em>' : s2[3] ? ' ›' : '') + '</b><span>' + esc(s2[1]) + '</span>'; return s2[3] ? '<a class="xs" href="' + s2[3] + '"' + (ext ? ' target="_blank" rel="noopener"' : '') + '>' + body + '</a>' : '<div class="xs">' + body + '</div>'; }).join('') + '</details>' : ''; };
+  let html = '<h1>Путь к C1</h1>' +
+    '<section class="phero"><div><div class="rvl">Неделя ' + (c + 1) + ' из ' + W.length + '</div><div class="phw">' + esc(cw.t) + '</div><div class="rvm">' + plural(daysLeft(), 'день', 'дня', 'дней') + ' до экзамена</div>' +
+      (ns ? '<button class="btn light" id="nx">Дальше: ' + SN[ns[1]][0].toLowerCase() + '</button>' : '') + '</div>' + ring(dn, tot) + '</section>' +
+    '<div class="shead"><h2>Эта неделя</h2></div><p class="sub tight">' + esc(cw.g) + '</p>' +
+    '<div class="ptiles2">' + STEPK.map(tile).join('') + '</div>' +
+    (st.T.claude ? '<button class="btn ghost wide" data-cp="' + c + '">Скопировать запрос для Claude на теорию</button>' : '') + extra(cw, c) +
+    '<div class="shead"><h2>Все недели</h2><span>' + dn + ' из ' + tot + ' шагов</span></div><div class="weeks">';
+  let mon = -1;
+  W.forEach((w, i) => {
+    const d = P(w.d), done = STEPK.filter(k => stepDone(i, k)).length, [tc, tl] = weekTag(i), m = WEEK[i] && WEEK[i].k === 'mock';
+    if (d.getMonth() !== mon) { mon = d.getMonth(); html += '<div class="mon">' + MONTHS[mon] + '</div>'; }
+    const stc = done === 3 ? 'ok' : i < c ? 'miss' : i === c ? 'now' : '';
+    html += '<details class="wk2' + (m ? ' mile' : '') + (i === c ? ' cur' : '') + '"><summary><span class="wn ' + stc + '">' + (done === 3 ? '✓' : m ? '⚑' : i + 1) + '</span><span class="wtt"><b>' + esc(w.t) + '</b><span>' + fmtD(d) + ' – ' + fmtD(addD(d, 6)) + (i < c && done < 3 ? ' · пропущено ' + (3 - done) : done ? ' · ' + done + '/3' : '') + '</span></span>' + (WEEK[i] && WEEK[i].n ? '<span class="wdots">' + STEPK.map(k => '<i class="' + (stepDone(i, k) ? 'on' : '') + '"></i>').join('') + '</span>' : '<span class="wtag ' + tc + '">' + esc(tl) + '</span>') + '</summary>' +
+      '<p class="wg">' + esc(w.g) + '</p><div class="wsteps">' + STEPK.map(k => '<label class="wst"><input type="checkbox" class="chk" data-k="' + i + '-' + k + '"' + (stepDone(i, k) ? ' checked' : '') + '><span><b>' + SN[k][0] + ' · ' + SN[k][1] + '</b> ' + esc(weekSteps(i)[k].t) + '</span></label>').join('') + '</div>' +
+      '<div class="sbtn">' + (weekSteps(i).T.claude ? '<button class="btn small" data-cp="' + i + '">Запрос для Claude</button>' : '') + '<a class="btn small ghost" href="#block-' + i + '">Блок заданий</a>' + (m && weekSteps(i).T.href ? '<a class="btn small ghost" href="' + weekSteps(i).T.href + '" target="_blank" rel="noopener">Вариант, PDF ↗</a>' : '') + '</div>' + (i !== c ? extra(w, i) : '') + '</details>';
+  });
+  html += (mon === 3 ? '' : '<div class="mon">Апрель</div>') + '<div class="wk2 mile exam"><div class="sumx"><span class="wn ok">!</span><span class="wtt"><b>Экзамен C1</b><span>10–11 апреля 2027</span></span></div></div></div>';
+  app.innerHTML = html;
+  const nx = document.getElementById('nx'); if (nx) nx.onclick = () => { const x = weekSteps(ns[0])[ns[1]]; if (x.href && /^http/.test(x.href)) window.open(x.href, '_blank', 'noopener'); else if (x.href) location.hash = x.href; else copyTxt(claudePrompt(ns[0]), nx); };
+  app.querySelectorAll('.pchk').forEach(b => b.onclick = () => { const k = b.dataset.k; if (S.plan[k]) delete S.plan[k]; else S.plan[k] = 1; save(); viewPlan(); });
+  app.querySelectorAll('.chk').forEach(ch => ch.onchange = () => { if (ch.checked) S.plan[ch.dataset.k] = 1; else delete S.plan[ch.dataset.k]; save(); });
   app.querySelectorAll('[data-cp]').forEach(b => b.onclick = () => copyTxt(claudePrompt(+b.dataset.cp), b));
-  const now = app.querySelector('.st.now'); if (now) setTimeout(() => now.scrollIntoView({block: 'center'}), 50);
 }
 
 window.addEventListener('hashchange', route);

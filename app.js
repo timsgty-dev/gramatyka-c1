@@ -1,22 +1,24 @@
 {
 'use strict';
+/* ================= основа ================= */
 const KEY = 'c1pl.v1';
-const EXAM = new Date(2027, 3, 10);            // 10 kwietnia 2027
-const INT = {1:1, 2:3, 3:7, 4:16, 5:35};       // дни до повтора для каждой «коробки»
+const EXAM = new Date(2027, 3, 10);
+const INT = {1:1, 2:3, 3:7, 4:16, 5:35};
 const LETTERS = ['ą','ć','ę','ł','ń','ó','ś','ź','ż'];
-const MODS = window.BANK;
+const MODS = window.BANK, GRAM = MODS.filter(m => m.n <= 8), LEX = MODS.find(m => m.n === 9);
 const ITEMS = {};
 MODS.forEach(m => m.items.forEach(it => { ITEMS[it.id] = Object.assign({n: m.n}, it); }));
+const CARDS = {};
+window.DECKS.forEach(d => d.cards.forEach((c, i) => { CARDS[d.key + i] = {deck: d.key, f: c[0], b: c[1], x: c[2]}; }));
 const app = document.getElementById('app');
 
-/* ---------- хранение ---------- */
-function blank(){ return {v:1, items:{}, hist:{}, tests:[], days:{}}; }
+function blank(){ return {v:2, items:{}, hist:{}, tests:[], days:{}, cards:{}, read:{}, listen:{}, plan:{}, mocks:[], drafts:{}, vdir:'pl', speak:0, rate:1}; }
 let S = blank();
-try { const raw = localStorage.getItem(KEY); if (raw) S = Object.assign(blank(), JSON.parse(raw)); } catch(e) {}
+try { const raw = localStorage.getItem(KEY); if (raw) S = Object.assign(blank(), JSON.parse(raw)); S.v = 2; } catch(e) {}
 function save(){ try { localStorage.setItem(KEY, JSON.stringify(S)); } catch(e) {} }
-function today(){ const d = new Date(); return Math.floor((d - d.getTimezoneOffset()*60000) / 86400000); }
+function today(){ const d = new Date(); return Math.floor((d - d.getTimezoneOffset() * 60000) / 86400000); }
+function bump(){ const t = today(); S.days[t] = (S.days[t] || 0) + 1; }
 
-/* ---------- утилиты ---------- */
 const esc = s => String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const norm = s => String(s).toLowerCase().replace(/[.,!?;:«»"„”()–—-]/g, ' ').replace(/\s+/g, ' ').trim();
 const fold = s => norm(s).normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/ł/g, 'l');
@@ -25,7 +27,53 @@ const gapQ = q => esc(q).replace('___', '<span class="gap">&nbsp;?&nbsp;</span>'
 const fillQ = (q, a) => esc(q).replace('___', '<span class="gap">' + esc(a) + '</span>');
 const modOf = n => MODS.find(m => m.n === n);
 const pts = n => n === 2 ? 1 : 0.5;
+const fmtTime = s => { s = Math.max(0, Math.round(s)); return Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0'); };
+const pct = x => Math.round(x * 100) + '%';
+const plural = (n, a, b, c) => { const m10 = n % 10, m100 = n % 100; return n + ' ' + (m10 === 1 && m100 !== 11 ? a : m10 >= 2 && m10 <= 4 && (m100 < 10 || m100 >= 20) ? b : c); };
+const daysLeft = () => Math.max(0, Math.ceil((EXAM - new Date()) / 86400000));
+let ticker = null;
+function every(fn){ clearInterval(ticker); ticker = setInterval(fn, 1000); fn(); }
 
+/* ================= статистика ================= */
+function acc(n){ const h = (S.hist[n] || []).slice(-20); return h.length ? h.reduce((s, x) => s + x, 0) / h.length : null; }
+function seen(m){ return m.items.filter(it => S.items[it.id]).length; }
+function inBank(id){ const r = S.items[id]; return r && r.b > 0; }
+function due(){ const t = today(); return Object.keys(S.items).filter(id => ITEMS[id] && S.items[id].b > 0 && S.items[id].d <= t); }
+function bankCount(n){ return Object.keys(S.items).filter(id => ITEMS[id] && (n == null || ITEMS[id].n === n) && S.items[id].b > 0).length; }
+function cardsDue(deck){ const t = today(); return Object.keys(S.cards).filter(id => CARDS[id] && (!deck || CARDS[id].deck === deck) && S.cards[id].b > 0 && S.cards[id].b < 6 && S.cards[id].d <= t); }
+function cardsNew(deck){ return Object.keys(CARDS).filter(id => CARDS[id].deck === deck && !S.cards[id]); }
+function cardsLearned(deck){ return Object.keys(S.cards).filter(id => CARDS[id] && (!deck || CARDS[id].deck === deck) && S.cards[id].b >= 6).length; }
+function gramEstimate(){
+  let sum = 0, known = 0;
+  GRAM.forEach(m => { const a = acc(m.n); if (a != null && (S.hist[m.n] || []).length >= 5) { sum += a * 5; known++; } });
+  return {sum, known};
+}
+function readEstimate(){
+  const ps = Object.values(S.read).map(a => a[a.length - 1]).filter(Boolean).map(r => r.score / r.max);
+  const lx = acc(9); if (lx != null && (S.hist[9] || []).length >= 5) ps.push(lx);
+  return ps.length >= 2 ? {v: ps.reduce((s, x) => s + x, 0) / ps.length * 40, n: ps.length} : null;
+}
+function listenEstimate(){
+  const v = Object.values(S.listen).map(a => a[0]);
+  return v.length >= 5 ? {v: v.reduce((s, x) => s + x, 0) / v.length * 40, n: v.length} : null;
+}
+function streak(){ let d = today(), s = 0; if (!S.days[d]) d--; while (S.days[d]) { s++; d--; } return s; }
+
+function record(id, ok, mode, ans){
+  const t = today();
+  const r = S.items[id] || {b:0, d:0, n:0, c:0};
+  r.n++; if (ok) r.c++; r.l = ok ? 1 : 0; r.t = Date.now();
+  const n = ITEMS[id].n;
+  (S.hist[n] = S.hist[n] || []).push(ok ? 1 : 0);
+  if (S.hist[n].length > 60) S.hist[n] = S.hist[n].slice(-60);
+  bump();
+  if (!ok) { r.b = 1; r.d = t + INT[1]; r.w = String(ans).slice(0, 120); }
+  else if (r.b > 0 && (mode === 'review' || r.d <= t)) {
+    r.b++;
+    if (r.b > 5) { r.b = 0; r.m = 1; delete r.w; } else r.d = t + INT[r.b];
+  }
+  S.items[id] = r; save();
+}
 function check(it, ans){
   const a = norm(ans);
   if (!a) return {r:'bad'};
@@ -35,208 +83,205 @@ function check(it, ans){
   return {r:'bad'};
 }
 
-/* ---------- статистика ---------- */
-function acc(n){
-  const h = S.hist[n] || [];
-  const last = h.slice(-20);
-  return last.length ? last.reduce((s, x) => s + x, 0) / last.length : null;
+/* ================= маршруты ================= */
+let sess = null;
+const TABS = {home:'home', learn:'learn', review:'review', check:'check', plan:'plan'};
+function tabOf(h){
+  if (TABS[h]) return h;
+  if (/^(m\d|read|listen|vocab|write|speak)/.test(h)) return 'learn';
+  if (/^(mocks|progress)/.test(h)) return 'check';
+  return 'home';
 }
-function seen(m){ return m.items.filter(it => S.items[it.id]).length; }
-function inBank(id){ const r = S.items[id]; return r && r.b > 0; }
-function due(){ const t = today(); return Object.keys(S.items).filter(id => ITEMS[id] && S.items[id].b > 0 && S.items[id].d <= t); }
-function bankCount(n){ return Object.keys(S.items).filter(id => ITEMS[id] && (n == null || ITEMS[id].n === n) && S.items[id].b > 0).length; }
-function estimate(){
-  let sum = 0, known = 0;
-  MODS.forEach(m => { const a = acc(m.n); if (a != null && (S.hist[m.n] || []).length >= 5) { sum += a * 5; known++; } });
-  return {sum, known};
-}
-function streak(){
-  let d = today(), s = 0;
-  if (!S.days[d]) d--;
-  while (S.days[d]) { s++; d--; }
-  return s;
-}
-
-/* Записать ответ. mode: practice | review | test */
-function record(id, ok, mode, ans){
-  const t = today();
-  const r = S.items[id] || {b:0, d:0, n:0, c:0};
-  r.n++; if (ok) r.c++; r.l = ok ? 1 : 0; r.t = Date.now();
-  const n = ITEMS[id].n;
-  (S.hist[n] = S.hist[n] || []).push(ok ? 1 : 0);
-  if (S.hist[n].length > 60) S.hist[n] = S.hist[n].slice(-60);
-  S.days[t] = (S.days[t] || 0) + 1;
-  if (!ok) { r.b = 1; r.d = t + INT[1]; r.w = String(ans).slice(0, 120); }
-  else if (r.b > 0 && (mode === 'review' || r.d <= t)) {
-    r.b++;
-    if (r.b > 5) { r.b = 0; r.m = 1; delete r.w; }
-    else r.d = t + INT[r.b];
-  }
-  S.items[id] = r;
-  save();
-}
-
-/* ---------- маршруты ---------- */
-let sess = null;           // текущая сессия упражнений
 function route(){
+  clearInterval(ticker); stopSpeech(); stopRec();
   const h = (location.hash || '#home').slice(1);
-  document.querySelectorAll('.top nav a').forEach(a => a.classList.toggle('on', a.getAttribute('href') === '#' + h));
+  const tab = tabOf(h);
+  document.querySelectorAll('.tabbar a').forEach(a => a.classList.toggle('on', a.dataset.t === tab));
   updateBadge();
   sess = null;
-  if (h === 'review') return viewReview();
-  if (h === 'progress') return viewProgress();
-  const m = /^m([1-8])(?:-(rule|train))?$/.exec(h);
-  if (m) return viewModule(+m[1], m[2] || 'rule');
-  viewHome();
+  const go = {
+    home: viewHome, learn: viewLearn, review: viewReview, check: viewCheck, plan: viewPlan,
+    read: viewRead, listen: viewListen, vocab: viewVocab, write: () => viewWrite('rule'), 'write-tpl': () => viewWrite('tpl'), 'write-pad': () => viewWrite('pad'),
+    speak: () => viewSpeak('rule'), 'speak-train': () => viewSpeak('train'), mocks: viewMocks, progress: viewProgress
+  };
+  let m;
+  if (go[h]) go[h]();
+  else if ((m = /^m([1-9])(?:-(rule|train))?$/.exec(h))) viewModule(+m[1], m[2] || 'rule');
+  else if ((m = /^read-(r\d+)$/.exec(h))) viewText(m[1]);
+  else if ((m = /^vocab-(\w+)$/.exec(h))) viewDeck(m[1]);
+  else viewHome();
   window.scrollTo(0, 0);
 }
 function updateBadge(){
-  const d = due().length, el = document.getElementById('navReview');
-  el.innerHTML = 'Ошибки' + (d ? '<span class="badge">' + d + '</span>' : '');
+  const d = due().length + cardsDue().length, el = document.getElementById('revBadge');
+  el.textContent = d ? d : ''; el.hidden = !d;
+  document.getElementById('daysTop').textContent = plural(daysLeft(), 'день', 'дня', 'дней') + ' до экзамена';
 }
-
-/* ---------- главная ---------- */
+function back(href, label){ return '<p class="crumb"><a href="' + href + '">← ' + esc(label) + '</a></p>'; }
 function meterHTML(val, max, thr){
   const cls = val >= thr ? 'pass' : 'fail';
   return '<div class="meter ' + cls + '"><i style="width:' + Math.min(100, val / max * 100) + '%"></i><b style="left:' + (thr / max * 100) + '%"></b></div>';
 }
-function modRow(m){
-  const a = acc(m.n), cnt = (S.hist[m.n] || []).length;
-  const pct = a == null ? '—' : Math.round(a * 100) + '%';
-  const cls = a == null ? '' : (a >= 0.6 ? 'good' : 'bad');
-  const bk = bankCount(m.n);
-  return '<a class="mod" href="#m' + m.n + '"><span class="n">' + m.n + '</span><span><span class="t">' + esc(m.title) + '</span>' +
-    '<span class="p"> · ' + esc(m.pl) + '</span><div class="p">пройдено ' + seen(m) + ' из ' + m.items.length + (bk ? ' · в банке ошибок ' + bk : '') + '</div>' +
-    '<div class="mini"><i style="width:' + (a == null ? 0 : a * 100) + '%"></i><b></b></div></span>' +
-    '<span class="pct ' + cls + '">' + pct + '</span></a>';
+
+/* ================= план ================= */
+const P = s => { const [a, b, c] = s.split('-').map(Number); return new Date(a, b - 1, c); };
+const MON = ['янв','фев','мар','апр','мая','июн','июл','авг','сен','окт','ноя','дек'];
+const fmtD = d => d.getDate() + ' ' + MON[d.getMonth()];
+const addD = (d, n) => new Date(d.getFullYear(), d.getMonth(), d.getDate() + n);
+const KINDS = ['Грамматика', 'Чтение', 'Письмо, слушание, говорение'];
+function curWeek(){ const n = new Date(); const t = new Date(n.getFullYear(), n.getMonth(), n.getDate()); let i = 0; window.PLAN.forEach((w, j) => { if (P(w.d) <= t) i = j; }); return i; }
+function nextSession(){
+  const W = window.PLAN, c = curWeek();
+  for (let i = c; i < W.length; i++) for (let k = 0; k < 3; k++) if (W[i].s[k] && !S.plan[i + '-' + k]) return [i, k];
+  return null;
+}
+function planDone(){ let n = 0, t = 0; window.PLAN.forEach((w, i) => w.s.forEach((s, k) => { if (s) { t++; if (S.plan[i + '-' + k]) n++; } })); return [n, t]; }
+
+/* ================= Сегодня ================= */
+function partRow(name, est, note){
+  if (!est) return '<div class="part"><div class="pn">' + name + '</div><div class="pv none">нет данных</div><div class="pnote">' + note + '</div></div>';
+  const v = est.v;
+  return '<div class="part"><div class="pn">' + name + '</div><div class="pv ' + (v >= 24 ? 'good' : 'bad') + '">' + v.toFixed(0) + '<small>/40</small></div>' + meterHTML(v, 40, 24) + '<div class="pnote">' + note + '</div></div>';
 }
 function viewHome(){
-  const days = Math.max(0, Math.ceil((EXAM - new Date()) / 86400000));
-  const est = estimate();
-  const d = due().length;
-  const td = S.days[today()] || 0;
-  const scoreBlock = est.known < 8
-    ? '<div class="big">' + est.known + '<small> / 8 типов проверено</small></div>' +
-      '<p class="note" style="margin:8px 0 0">Прогноз балла появится, когда в каждом из 8 типов будет хотя бы 5 ответов. Начни с любого задания ниже.</p>' +
-      (est.known ? meterHTML(est.sum, est.known * 5, est.known * 3) + '<div class="legend"><span>сейчас ' + est.sum.toFixed(1) + ' из ' + est.known * 5 + ' по проверенным</span><span>порог 60%</span></div>' : '')
-    : '<div class="big">' + est.sum.toFixed(1) + '<small> / 40</small></div>' + meterHTML(est.sum, 40, 24) +
-      '<div class="legend"><span>прогноз по последним 20 ответам в каждом типе</span><span>порог 24</span></div>';
-  app.innerHTML =
-    '<h1>Грамматика C1</h1><p class="sub">До экзамена ' + days + ' дн. · 10 апреля 2027</p>' +
-    '<section class="score">' + scoreBlock +
-    '<div class="stat"><div><b>' + td + '</b><span>ответов сегодня</span></div><div><b>' + streak() + '</b><span>дней подряд</span></div><div><b>' + bankCount() + '</b><span>в банке ошибок</span></div></div>' +
-    '<div class="row">' + (d ? '<a class="btn red wide" href="#review">Повторить ошибки: ' + d + '</a>' : '<button class="btn wide" id="quick">Быстрая тренировка: 10 заданий</button>') + '</div></section>' +
-    '<h2>8 типов заданий</h2><p class="sub">На экзамене каждый тип даёт 5 баллов. Линия на полоске это 60%.</p>' +
-    '<div class="mods">' + MODS.map(modRow).join('') + '</div>';
-  const q = document.getElementById('quick');
-  if (q) q.onclick = () => startPractice(pickWeak());
-}
-/* Быстрая тренировка: по 1–2 задания из самых слабых типов */
-function pickWeak(){
-  const order = MODS.slice().sort((x, y) => (acc(x.n) ?? -1) - (acc(y.n) ?? -1));
-  const ids = [];
-  for (let i = 0; ids.length < 10; i++) {
-    const m = order[i % 4];
-    const cand = pickFrom(m, 12).filter(id => !ids.includes(id));
-    if (cand.length) ids.push(cand[0]);
-    if (i > 40) break;
+  const ns = nextSession(), W = window.PLAN;
+  let planCard = '<div class="today"><div class="lab">План выполнен</div><h2>Удачи на экзамене!</h2></div>';
+  if (ns) {
+    const [i, k] = ns, s = W[i].s[k];
+    planCard = '<div class="today"><div class="lab">' + (i === curWeek() ? 'Сегодня по плану' : 'Следующее по плану') + ' · неделя ' + (i + 1) + ' · ' + KINDS[k] + '</div>' +
+      '<h2>' + esc(s[0]) + '</h2><p>' + esc(s[1]) + '</p>' +
+      '<div class="row">' + (s[3] ? '<a class="btn light" href="' + s[3] + '">Открыть</a>' : '') + '<button class="btn ghostw" id="mark">Готово</button><a class="btn ghostw" href="#plan">Весь план</a></div></div>';
   }
-  return {ids, title: 'Быстрая тренировка'};
+  const dg = due().length, dc = cardsDue().length;
+  const g = gramEstimate(), mk = S.mocks[S.mocks.length - 1];
+  const gEst = g.known === 8 ? {v: g.sum} : null;
+  app.innerHTML =
+    '<h1>Привет! До экзамена ' + plural(daysLeft(), 'день', 'дня', 'дней') + '</h1>' +
+    '<p class="sub">' + (S.days[today()] ? 'Сегодня уже ' + plural(S.days[today()], 'ответ', 'ответа', 'ответов') + '. ' : '') + (streak() > 1 ? 'Серия: ' + plural(streak(), 'день', 'дня', 'дней') + ' подряд.' : 'Даже 10 минут в день дают результат.') + '</p>' +
+    planCard +
+    ((dg || dc) ? '<a class="cta" href="#review"><b>Повторить: ' + (dg ? plural(dg, 'ошибка', 'ошибки', 'ошибок') : '') + (dg && dc ? ' и ' : '') + (dc ? plural(dc, 'слово', 'слова', 'слов') : '') + '</b><span>Интервальное повторение. Займёт ' + Math.max(2, Math.round((dg * 30 + dc * 8) / 60)) + ' мин.</span></a>' : '') +
+    '<h2>Быстрая сессия</h2><div class="quick">' +
+    '<button class="qbtn" id="q1"><b>10 заданий</b><span>грамматика, слабые темы</span></button>' +
+    '<a class="qbtn" href="#vocab"><b>Слова</b><span>карточки C1</span></a>' +
+    '<button class="qbtn" id="q3"><b>Текст на время</b><span>чтение, 12 мин</span></button>' +
+    '<a class="qbtn" href="#listen"><b>Слушание</b><span>новости на слух</span></a></div>' +
+    '<h2>Готовность по частям</h2><p class="sub">Порог 24 из 40 в каждой части. Цель с запасом: 30+.</p><div class="parts">' +
+    partRow('Слушание', listenEstimate(), 'по заданиям «Слушания», нужно 5+ ответов') +
+    partRow('Чтение', readEstimate(), 'по текстам и «Слову в контексте», нужно 2+ результата') +
+    partRow('Грамматика', gEst, gEst ? 'прогноз по 8 типам' : 'проверено типов: ' + g.known + ' из 8') +
+    partRow('Письмо', mk && mk.w != null ? {v: mk.w} : null, 'из последнего пробного') +
+    partRow('Говорение', mk && mk.s != null ? {v: mk.s} : null, 'из последнего пробного') +
+    '</div><p class="note"><a href="#mocks">Вписать баллы пробного экзамена</a> · <a href="#progress">Подробный прогресс</a></p>';
+  const mark = document.getElementById('mark');
+  if (mark) mark.onclick = () => { S.plan[ns[0] + '-' + ns[1]] = 1; save(); viewHome(); };
+  document.getElementById('q1').onclick = () => startPractice(pickWeak());
+  document.getElementById('q3').onclick = () => { const t = pickText(); location.hash = '#read-' + t.id; };
+}
+function pickWeak(){
+  const order = GRAM.slice().sort((x, y) => (acc(x.n) ?? -1) - (acc(y.n) ?? -1));
+  const ids = [];
+  for (let i = 0; ids.length < 10 && i < 60; i++) {
+    const cand = pickFrom(order[i % 4], 12).filter(id => !ids.includes(id));
+    if (cand.length) ids.push(cand[0]);
+  }
+  return {ids, title: 'Быстрая тренировка', back: '#home'};
+}
+function pickText(){
+  const T = window.TEXTS;
+  const fresh = T.filter(t => !S.read[t.id]);
+  if (fresh.length) return fresh[0];
+  return T.slice().sort((a, b) => S.read[a.id].slice(-1)[0].at - S.read[b.id].slice(-1)[0].at)[0];
 }
 
-/* ---------- модуль ---------- */
-function viewModule(n, tab){
-  const m = modOf(n);
-  const a = acc(n);
+/* ================= Учить ================= */
+function viewLearn(){
+  const sec = (href, title, sub, extra) => '<a class="mod" href="' + href + '"><span><span class="t">' + title + '</span><div class="p">' + sub + '</div>' + (extra || '') + '</span><span class="arrow">›</span></a>';
+  const gm = m => { const a = acc(m.n); return '<a class="mod" href="#m' + m.n + '"><span class="n">' + m.n + '</span><span><span class="t">' + esc(m.title) + '</span><div class="p">' + esc(m.pl) + ' · ' + seen(m) + '/' + m.items.length + '</div><div class="mini"><i style="width:' + (a == null ? 0 : a * 100) + '%"></i><b></b></div></span><span class="pct ' + (a == null ? '' : a >= .6 ? 'good' : 'bad') + '">' + (a == null ? '—' : pct(a)) + '</span></a>'; };
+  const decks = window.DECKS.reduce((s, d) => s + d.cards.length, 0);
   app.innerHTML =
-    '<p class="sub" style="margin:0"><a href="#home">← Все задания</a></p>' +
-    '<h1>' + n + '. ' + esc(m.title) + '</h1><p class="sub">' + esc(m.pl) + (a != null ? ' · точность ' + Math.round(a * 100) + '%' : '') + '</p>' +
-    '<div class="tabs" role="tablist"><button data-t="rule" class="' + (tab === 'rule' ? 'on' : '') + '">Правило</button><button data-t="train" class="' + (tab === 'train' ? 'on' : '') + '">Тренировка</button></div>' +
-    '<div id="tab"></div>';
+    '<h1>Учить</h1><p class="sub">Все части экзамена. В каждой теме сначала правило, потом задания с разбором.</p>' +
+    '<h2>Грамматика · 8 типов заданий</h2><div class="mods">' + GRAM.map(gm).join('') + '</div>' +
+    '<h2>Чтение</h2><div class="mods">' +
+    sec('#read', 'Тексты в формате экзамена', window.TEXTS.length + ' текстов · TAK/NIE/BI, выбор, вставка, сопоставление · скорость чтения') +
+    gm(LEX).replace('<span class="n">9</span>', '<span class="n">5</span>') + '</div>' +
+    '<h2>Слова</h2><div class="mods">' + sec('#vocab', 'Карточки C1', decks + ' карточек: управление, коллокации, связки, ложные друзья', '<div class="p">выучено ' + cardsLearned() + '</div>') + '</div>' +
+    '<h2>Слушание, письмо, говорение</h2><div class="mods">' +
+    sec('#listen', 'Слушание', 'новости и репортажи, озвучивает телефон') +
+    sec('#write', 'Письмо', 'критерии, структура эссе, шаблоны, черновик с таймером') +
+    sec('#speak', 'Говорение', 'формат, фразы, тренировка с таймером и записью') + '</div>';
+}
+
+/* ================= модуль заданий ================= */
+function viewModule(n, tab){
+  const m = modOf(n), a = acc(n), isLex = n === 9;
+  app.innerHTML = back(isLex ? '#read' : '#learn', isLex ? 'Чтение' : 'Учить') +
+    '<h1>' + (isLex ? '' : n + '. ') + esc(m.title) + '</h1><p class="sub">' + esc(m.pl) + (a != null ? ' · точность ' + pct(a) : '') + '</p>' +
+    '<div class="tabs"><button data-t="rule" class="' + (tab === 'rule' ? 'on' : '') + '">Правило</button><button data-t="train" class="' + (tab === 'train' ? 'on' : '') + '">Задания</button></div><div id="tab"></div>';
   app.querySelectorAll('.tabs button').forEach(b => b.onclick = () => { history.replaceState(null, '', '#m' + n + '-' + b.dataset.t); route(); });
   const box = document.getElementById('tab');
   if (tab === 'rule') {
-    box.innerHTML = '<div class="fmt"><b>На экзамене:</b> ' + esc(m.fmt) + '</div><div class="rule">' + m.rule + '</div>' +
-      '<div class="row"><button class="btn red wide" id="go">Перейти к заданиям</button></div>';
+    box.innerHTML = '<div class="fmt"><b>На экзамене:</b> ' + esc(m.fmt) + '</div><div class="rule">' + m.rule + '</div><div class="row"><button class="btn red wide" id="go">К заданиям</button></div>';
     document.getElementById('go').onclick = () => { history.replaceState(null, '', '#m' + n + '-train'); route(); };
-  } else {
-    const un = m.items.length - seen(m), bk = bankCount(n);
-    const tests = S.tests.filter(t => t.n === n).slice(-3).reverse();
-    const max = n === 2 ? 5 : 10;
-    box.innerHTML =
-      '<div class="mods">' +
-      '<button class="btn wide" id="pr">Тренировка: 10 заданий с разбором</button>' +
-      '<button class="btn ghost wide" id="ts">Мини-экзамен: ' + max + ' заданий = 5 баллов, без подсказок</button>' +
-      (bk ? '<button class="btn ghost wide" id="bk">Только мои ошибки в этом типе: ' + bk + '</button>' : '') +
-      '</div>' +
-      '<p class="note">Новых заданий: ' + un + ' из ' + m.items.length + '. Сначала даются новые, потом те, где ты ошибался. Ошибки уходят в банк и возвращаются через 1, 3, 7, 16 и 35 дней.</p>' +
-      (tests.length ? '<h2>Последние мини-экзамены</h2><ul class="res">' + tests.map(t => '<li>' + new Date(t.at).toLocaleDateString('ru-RU') + ': <b class="' + (t.score >= 3 ? 'good' : 'bad') + '">' + t.score + ' / 5</b> за ' + fmtTime(t.sec) + '</li>').join('') + '</ul>' : '');
-    document.getElementById('pr').onclick = () => startPractice({ids: pickFrom(m, 10), title: m.title, back: '#m' + n + '-train'});
-    document.getElementById('ts').onclick = () => startTest(m);
-    const b = document.getElementById('bk');
-    if (b) b.onclick = () => startPractice({ids: m.items.filter(it => inBank(it.id)).map(it => it.id).slice(0, 15), title: 'Ошибки: ' + m.title, back: '#m' + n + '-train', mode: 'review'});
+    return;
   }
-  window.scrollTo(0, 0);
+  const un = m.items.length - seen(m), bk = bankCount(n), max = n === 2 ? 5 : 10;
+  const tests = S.tests.filter(t => t.n === n).slice(-3).reverse();
+  box.innerHTML = '<div class="mods">' +
+    '<button class="btn wide" id="pr">Тренировка: 10 заданий с разбором</button>' +
+    '<button class="btn ghost wide" id="ts">Мини-экзамен: ' + max + ' заданий = 5 баллов, без подсказок</button>' +
+    (bk ? '<button class="btn ghost wide" id="bk">Только мои ошибки: ' + bk + '</button>' : '') + '</div>' +
+    '<p class="note">Новых заданий: ' + un + ' из ' + m.items.length + '. Сначала новые, потом те, где были ошибки. Ошибки возвращаются через 1, 3, 7, 16 и 35 дней.</p>' +
+    (tests.length ? '<h2>Последние мини-экзамены</h2><ul class="res">' + tests.map(t => '<li>' + new Date(t.at).toLocaleDateString('ru-RU') + ': <b class="' + (t.score >= 3 ? 'good' : 'bad') + '">' + t.score + ' / 5</b> за ' + fmtTime(t.sec) + '</li>').join('') + '</ul>' : '');
+  const backH = '#m' + n + '-train';
+  document.getElementById('pr').onclick = () => startPractice({ids: pickFrom(m, 10), title: m.title, back: backH});
+  document.getElementById('ts').onclick = () => startTest({ids: shuffle(m.items.map(it => it.id)).slice(0, max), title: 'Мини-экзамен: ' + m.title, back: backH, n, limit: 450});
+  const b = document.getElementById('bk');
+  if (b) b.onclick = () => startPractice({ids: m.items.filter(it => inBank(it.id)).map(it => it.id).slice(0, 15), title: 'Ошибки: ' + m.title, back: backH, mode: 'review'});
 }
-/* Порядок: новые → ошибки → давно не встречались */
 function pickFrom(m, k){
   const fresh = shuffle(m.items.filter(it => !S.items[it.id]).map(it => it.id));
-  const rest = m.items.filter(it => S.items[it.id]).map(it => it.id)
-    .sort((x, y) => (S.items[x].l - S.items[y].l) || (S.items[x].t - S.items[y].t));
+  const rest = m.items.filter(it => S.items[it.id]).map(it => it.id).sort((x, y) => (S.items[x].l - S.items[y].l) || (S.items[x].t - S.items[y].t));
   return fresh.concat(rest).slice(0, k);
 }
-const fmtTime = s => Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0');
 
-/* ---------- сессия упражнений ---------- */
+/* ================= сессия заданий ================= */
 function startPractice(o){
   if (!o.ids.length) return;
-  sess = {kind: 'practice', mode: o.mode || 'practice', title: o.title, back: o.back || '#home',
-    q: o.ids.map(id => ({id, re: false})), i: 0, right: 0, total: o.ids.length, log: []};
+  sess = {kind:'practice', mode: o.mode || 'practice', title: o.title, back: o.back || '#home', q: o.ids.map(id => ({id, re:false})), i:0, right:0, total:o.ids.length, log:[]};
   showItem();
 }
-function startTest(m){
-  const k = m.n === 2 ? 5 : 10;
-  const ids = shuffle(m.items.map(it => it.id)).slice(0, k);
-  sess = {kind: 'test', mode: 'test', title: 'Мини-экзамен: ' + m.title, n: m.n, back: '#m' + m.n + '-train',
-    q: ids.map(id => ({id})), i: 0, ans: [], start: Date.now()};
+function startTest(o){
+  sess = {kind:'test', mode:'test', title:o.title, back:o.back, n:o.n, full:o.full, limit:o.limit, q:o.ids.map(id => ({id})), i:0, ans:[], start:Date.now()};
   showItem();
 }
 function showItem(){
   const s = sess, cur = s.q[s.i], it = ITEMS[cur.id], m = modOf(it.n);
   const pos = s.i + 1, tot = s.q.length;
-  let body = '<div class="tag">' + it.n + '. ' + esc(m.pl) + (cur.re ? ' · ещё раз, чтобы закрепить' : '') + (s.mode === 'review' ? ' · повтор' : '') + '</div>';
+  let body = '<div class="tag">' + (it.n === 9 ? 'Чтение 5' : it.n) + '. ' + esc(m.pl) + (cur.re ? ' · ещё раз, чтобы закрепить' : '') + (s.mode === 'review' ? ' · повтор' : '') + '</div>';
   if (it.src) body += '<div class="src">' + esc(it.src) + '</div><div class="word">' + esc(it.w) + '</div>';
   body += '<div class="q">' + gapQ(it.q) + '</div>';
-  if (it.o) {
-    body += '<div class="opts">' + shuffle(it.o.map((o, i) => i)).map(i => '<button class="opt" data-i="' + i + '">' + esc(it.o[i]) + '</button>').join('') + '</div>';
-  } else {
-    body += '<input class="ans" id="ans" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" enterkeyhint="done" placeholder="Ответ">' +
-      '<div class="keys">' + LETTERS.map(l => '<button class="key" type="button" tabindex="-1">' + l + '</button>').join('') + '</div>';
-  }
-  const timer = s.kind === 'test' ? ' · <span id="clock">0:00</span> / ' + (it.n === 2 ? '7:30' : '7:30') : '';
-  app.innerHTML =
-    '<div class="bar"><a href="' + s.back + '">✕</a><div class="track"><i style="width:' + ((pos - 1) / tot * 100) + '%"></i></div><span>' + pos + ' / ' + tot + timer + '</span></div>' +
+  if (it.o) body += '<div class="opts">' + shuffle(it.o.map((o, i) => i)).map(i => '<button class="opt" data-i="' + i + '">' + esc(it.o[i]) + '</button>').join('') + '</div>';
+  else body += '<input class="ans" id="ans" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" enterkeyhint="done" placeholder="Ответ">' +
+    '<div class="keys">' + LETTERS.map(l => '<button class="key" type="button" tabindex="-1">' + l + '</button>').join('') + '</div>';
+  const timer = s.kind === 'test' ? ' · <span id="clock"></span>' : '';
+  app.innerHTML = '<div class="bar"><a href="' + s.back + '" aria-label="Выйти">✕</a><div class="track"><i style="width:' + ((pos - 1) / tot * 100) + '%"></i></div><span>' + pos + '/' + tot + timer + '</span></div>' +
     '<div class="card">' + body + '<div id="fb"></div><div class="actions" id="act"><button class="btn red" id="chk">' + (s.kind === 'test' ? 'Дальше' : 'Проверить') + '</button></div></div>';
   const inp = document.getElementById('ans');
   let choice = null;
   if (inp) {
     app.querySelectorAll('.key').forEach(k => {
       k.addEventListener('pointerdown', e => e.preventDefault());
-      k.onclick = () => {
-        const st = inp.selectionStart ?? inp.value.length, en = inp.selectionEnd ?? st;
-        inp.value = inp.value.slice(0, st) + k.textContent + inp.value.slice(en);
-        inp.focus(); inp.setSelectionRange(st + 1, st + 1);
-      };
+      k.onclick = () => { const st = inp.selectionStart ?? inp.value.length, en = inp.selectionEnd ?? st; inp.value = inp.value.slice(0, st) + k.textContent + inp.value.slice(en); inp.focus(); inp.setSelectionRange(st + 1, st + 1); };
     });
-    inp.addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); document.getElementById('chk').click(); } });
+    inp.addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); e.stopPropagation(); document.getElementById('chk').click(); } });
     setTimeout(() => inp.focus(), 50);
-  } else {
-    app.querySelectorAll('.opt').forEach(b => b.onclick = () => {
-      app.querySelectorAll('.opt').forEach(x => x.classList.remove('sel'));
-      b.classList.add('sel'); choice = it.o[+b.dataset.i];
-    });
-  }
-  if (s.kind === 'test') tick();
+  } else app.querySelectorAll('.opt').forEach(b => b.onclick = () => { app.querySelectorAll('.opt').forEach(x => x.classList.remove('sel')); b.classList.add('sel'); choice = it.o[+b.dataset.i]; if (s.kind !== 'test') document.getElementById('chk').click(); });
+  if (s.kind === 'test') every(() => {
+    const el = document.getElementById('clock'); if (!el) return;
+    const sec = (Date.now() - s.start) / 1000;
+    el.textContent = fmtTime(sec) + ' / ' + fmtTime(s.limit);
+    el.className = sec > s.limit ? 'bad' : '';
+  });
   document.getElementById('chk').onclick = () => {
     const ans = inp ? inp.value : (choice || '');
     if (!ans.trim()) { (inp || app.querySelector('.opt')).focus(); return; }
@@ -244,176 +289,457 @@ function showItem(){
     answer(it, cur, ans);
   };
 }
-function tick(){
-  const el = document.getElementById('clock');
-  if (!el || !sess || sess.kind !== 'test') return;
-  el.textContent = fmtTime(Math.floor((Date.now() - sess.start) / 1000));
-  setTimeout(tick, 1000);
-}
 function answer(it, cur, ans){
-  const s = sess, res = check(it, ans);
-  const ok = res.r === 'ok' || res.r === 'soft';
+  const s = sess, res = check(it, ans), ok = res.r === 'ok' || res.r === 'soft';
   if (!cur.re) { record(it.id, ok, s.mode, ans); s.log.push({id: it.id, ok, ans}); if (ok) s.right++; }
   if (!ok && !cur.re) s.q.splice(Math.min(s.i + 3, s.q.length), 0, {id: it.id, re: true});
   lockInputs(it, ans, ok);
-  const fb = document.getElementById('fb');
-  const right = it.a[0];
+  const right = it.a[0], fb = document.getElementById('fb');
   let html;
   if (res.r === 'ok') html = '<div class="fb ok"><h3>Верно</h3><p>' + esc(it.e) + '</p></div>';
-  else if (res.r === 'soft') html = '<div class="fb warn"><h3>Засчитано, но с оговоркой</h3><p>' + esc(res.note) + '</p><p>Лучший ответ: <span class="right">' + esc(right) + '</span></p><p>' + esc(it.e) + '</p></div>';
+  else if (res.r === 'soft') html = '<div class="fb warn"><h3>Засчитано с оговоркой</h3><p>' + esc(res.note) + '</p><p>Лучший ответ: <span class="right">' + esc(right) + '</span></p><p>' + esc(it.e) + '</p></div>';
   else html = '<div class="fb no"><h3>' + (res.r === 'diac' ? 'Ошибка в польских буквах' : 'Неверно') + '</h3>' +
     '<p><span class="yours">' + esc(ans) + '</span></p><p>Правильно: <span class="right">' + esc(right) + '</span></p>' +
     (it.a.length > 1 ? '<p class="note">Тоже верно: ' + it.a.slice(1).map(esc).join('; ') + '</p>' : '') +
-    (res.r === 'diac' ? '<p>На экзамене за это снимают балл: ą, ę, ó, ł и др. считаются частью слова.</p>' : '') +
-    '<p>' + esc(it.e) + '</p>' + (cur.re ? '' : '<p class="note">Задание добавлено в банк ошибок и вернётся завтра. В этой тренировке оно повторится через пару заданий.</p>') + '</div>';
-  fb.innerHTML = html;
-  const fullQ = it.src ? '' : '<p class="q" style="margin-top:10px">' + fillQ(it.q, right) + '</p>';
-  fb.insertAdjacentHTML('beforeend', fullQ);
+    (res.r === 'diac' ? '<p>На экзамене за это снимают балл: ą, ę, ó, ł и др. — часть слова.</p>' : '') +
+    '<p>' + esc(it.e) + '</p>' + (cur.re ? '' : '<p class="note">Добавлено в банк ошибок, вернётся завтра. В этой тренировке повторится через пару заданий.</p>') + '</div>';
+  fb.innerHTML = html + (it.src ? '' : '<p class="q full">' + fillQ(it.q, right) + '</p>');
   const act = document.getElementById('act');
   act.innerHTML = (!ok && it.n === 2 && !cur.re ? '<button class="btn ghost" id="mine">Мой вариант тоже верен</button>' : '') + '<button class="btn" id="next">Дальше</button>';
-  const nx = document.getElementById('next');
-  nx.onclick = next; nx.focus();
+  const nx = document.getElementById('next'); nx.onclick = next; nx.focus({preventScroll: true});
+  fb.scrollIntoView({behavior: 'smooth', block: 'nearest'});
   const mine = document.getElementById('mine');
-  if (mine) mine.onclick = () => { overrule(it.id, s); mine.remove(); fb.insertAdjacentHTML('afterbegin', '<p class="note">Засчитано как верный. Сравни с образцом: смысл и падежи должны совпасть.</p>'); };
+  if (mine) mine.onclick = () => { overrule(it.id, s); mine.remove(); fb.insertAdjacentHTML('afterbegin', '<p class="note">Засчитано. Сверь с образцом: смысл и падежи должны совпадать.</p>'); };
 }
-/* Для трансформаций: ученик сверил свой вариант с образцом и засчитывает его */
 function overrule(id, s){
-  const r = S.items[id], n = ITEMS[id].n, h = S.hist[n];
+  const r = S.items[id], h = S.hist[ITEMS[id].n];
   h[h.length - 1] = 1; r.c++; r.l = 1;
   if (r.b === 1 && !r.m) { r.b = 0; delete r.w; }
-  save(); s.right++;
-  s.log[s.log.length - 1].ok = true;
-  const j = s.q.findIndex((x, k) => k > s.i && x.id === id && x.re);
-  if (j > -1) s.q.splice(j, 1);
+  save(); s.right++; s.log[s.log.length - 1].ok = true;
+  const j = s.q.findIndex((x, k) => k > s.i && x.id === id && x.re); if (j > -1) s.q.splice(j, 1);
 }
 function lockInputs(it, ans, ok){
   const inp = document.getElementById('ans');
   if (inp) { inp.readOnly = true; inp.style.borderColor = ok ? 'var(--ok)' : 'var(--red)'; app.querySelectorAll('.key').forEach(k => k.disabled = true); }
-  app.querySelectorAll('.opt').forEach(b => {
-    b.disabled = true;
-    const v = it.o[+b.dataset.i];
-    if (norm(v) === norm(it.a[0])) b.classList.add('right');
-    else if (v === ans) b.classList.add('wrong');
-  });
+  app.querySelectorAll('.opt').forEach(b => { b.disabled = true; const v = it.o[+b.dataset.i]; if (norm(v) === norm(it.a[0])) b.classList.add('right'); else if (v === ans) b.classList.add('wrong'); });
 }
-function next(){
-  sess.i++;
-  if (sess.i < sess.q.length) return showItem();
-  finishPractice();
-}
-document.addEventListener('keydown', e => {
-  if (e.key === 'Enter' && document.getElementById('next') && document.activeElement?.id !== 'next') { e.preventDefault(); next(); }
-});
+function next(){ sess.i++; if (sess.i < sess.q.length) return showItem(); finishPractice(); }
+document.addEventListener('keydown', e => { if (e.key === 'Enter' && sess && document.getElementById('next') && document.activeElement?.id !== 'next') { e.preventDefault(); next(); } });
 function finishPractice(){
-  const s = sess, pct = s.total ? Math.round(s.right / s.total * 100) : 0;
-  const wrong = s.log.filter(x => !x.ok);
-  app.innerHTML =
-    '<h1>' + s.right + ' из ' + s.total + '</h1><p class="sub">' + esc(s.title) + ' · ' + pct + '% с первой попытки</p>' +
+  const s = sess, wrong = s.log.filter(x => !x.ok);
+  app.innerHTML = '<h1>' + s.right + ' из ' + s.total + '</h1><p class="sub">' + esc(s.title) + ' · ' + (s.total ? pct(s.right / s.total) : '0%') + ' с первой попытки</p>' +
     meterHTML(s.right, s.total || 1, (s.total || 1) * 0.6) +
-    (wrong.length ? '<h2>Что разобрать</h2><ul class="res">' + wrong.map(x => {
-      const it = ITEMS[x.id];
-      return '<li><div class="q">' + (it.src ? esc(it.q).replace('___', '<span class="gap">' + esc(it.a[0]) + '</span>') : fillQ(it.q, it.a[0])) + '</div>' +
-        '<div class="note">Твой ответ: <span class="yours" style="color:var(--red)">' + esc(x.ans) + '</span> · ' + esc(it.e) + '</div></li>';
-    }).join('') + '</ul><p class="note">Эти задания вернутся завтра в разделе «Ошибки».</p>' : '<p>Без единой ошибки. Отлично.</p>') +
+    (wrong.length ? '<h2>Что разобрать</h2><ul class="res">' + wrong.map(x => { const it = ITEMS[x.id]; return '<li><div class="q">' + fillQ(it.q, it.a[0]) + '</div><div class="note">Твой ответ: <span class="bad">' + esc(x.ans) + '</span> · ' + esc(it.e) + '</div></li>'; }).join('') + '</ul><p class="note">Эти задания вернутся завтра в «Повторе».</p>' : '<p>Без единой ошибки.</p>') +
     '<div class="row"><a class="btn wide" href="' + s.back + '">Готово</a></div>';
   updateBadge();
-  window.scrollTo(0, 0);
 }
 function finishTest(){
-  const s = sess, sec = Math.floor((Date.now() - s.start) / 1000);
-  let score = 0;
+  clearInterval(ticker);
+  const s = sess, sec = Math.floor((Date.now() - s.start) / 1000), by = {};
+  let score = 0, max = 0;
   const rows = s.q.map((x, k) => {
-    const it = ITEMS[x.id], ans = s.ans[k], res = check(it, ans);
-    const ok = res.r === 'ok' || res.r === 'soft';
-    if (ok) score += pts(it.n);
+    const it = ITEMS[x.id], ans = s.ans[k], res = check(it, ans), ok = res.r === 'ok' || res.r === 'soft';
+    const p = pts(it.n); max += p; if (ok) score += p;
+    by[it.n] = by[it.n] || [0, 0]; by[it.n][1] += p; if (ok) by[it.n][0] += p;
     record(it.id, ok, 'test', ans);
-    return '<li><b class="' + (ok ? 'good' : 'bad') + '">' + (ok ? '✓' : '✗') + '</b> ' +
-      (it.src ? '<span class="note">' + esc(it.src) + ' (' + esc(it.w) + ')</span><br>' : '') +
-      '<span class="q">' + (it.src ? esc(it.q).replace('___', '<span class="gap">' + esc(it.a[0]) + '</span>') : fillQ(it.q, it.a[0])) + '</span>' +
-      (ok ? '' : '<div class="note">Твой ответ: <span style="color:var(--red)">' + esc(ans) + '</span>' + (res.r === 'diac' ? ' (ошибка в польских буквах)' : '') + ' · ' + esc(it.e) + '</div>') + '</li>';
+    return '<li><b class="' + (ok ? 'good' : 'bad') + '">' + (ok ? '✓' : '✗') + '</b> ' + (it.src ? '<span class="note">' + esc(it.src) + ' (' + esc(it.w) + ')</span><br>' : '') +
+      '<span class="q">' + fillQ(it.q, it.a[0]) + '</span>' + (ok ? '' : '<div class="note">Твой ответ: <span class="bad">' + esc(ans) + '</span>' + (res.r === 'diac' ? ' (польские буквы)' : '') + ' · ' + esc(it.e) + '</div>') + '</li>';
   });
-  S.tests.push({n: s.n, score, sec, at: Date.now()});
-  if (S.tests.length > 200) S.tests = S.tests.slice(-200);
-  save();
-  app.innerHTML =
-    '<h1>' + score + ' / 5 баллов</h1><p class="sub">' + esc(s.title) + ' · ' + fmtTime(sec) + ' (на экзамене около 7:30 на один тип)</p>' +
-    meterHTML(score, 5, 3) +
-    '<p>' + (score >= 4 ? 'Уверенно выше порога.' : score >= 3 ? 'На пороге 60%. Ошибки ниже ушли в банк.' : 'Ниже порога 60%. Перечитай правило и разбери ошибки ниже.') + '</p>' +
-    '<ul class="res">' + rows.join('') + '</ul>' +
-    '<div class="row"><a class="btn wide" href="' + s.back + '">Готово</a></div>';
+  if (s.n) { S.tests.push({n: s.n, score, sec, at: Date.now()}); if (S.tests.length > 300) S.tests = S.tests.slice(-300); save(); }
+  if (s.full) { S.tests.push({n: 'full', score, max, sec, at: Date.now(), by}); save(); }
+  const scale = s.full ? 40 : 5, sc = s.full ? score : score, thr = scale * 0.6;
+  const breakdown = Object.keys(by).length > 1 ? '<div class="scroll"><table class="tbl" style="margin-top:12px"><tr><th>Тип</th><th>Баллы</th></tr>' + Object.keys(by).map(n => '<tr><td>' + (n == 9 ? 'Слово в контексте' : n + '. ' + esc(modOf(+n).title)) + '</td><td class="' + (by[n][0] / by[n][1] >= .6 ? 'good' : 'bad') + '">' + by[n][0] + ' / ' + by[n][1] + '</td></tr>').join('') + '</table></div>' : '';
+  app.innerHTML = '<h1>' + sc + ' / ' + (s.full ? 40 : (s.n ? 5 : max)) + ' баллов</h1><p class="sub">' + esc(s.title) + ' · ' + fmtTime(sec) + (s.limit ? ' (лимит ' + fmtTime(s.limit) + ')' : '') + '</p>' +
+    meterHTML(sc, s.full ? 40 : (s.n ? 5 : max), (s.full ? 40 : (s.n ? 5 : max)) * 0.6) +
+    '<p>' + (sc / (s.full ? 40 : (s.n ? 5 : max)) >= .75 ? 'Уверенно выше порога.' : sc / (s.full ? 40 : (s.n ? 5 : max)) >= .6 ? 'На пороге 60%. Ошибки ушли в банк.' : 'Ниже порога 60%. Разбери ошибки ниже и перечитай правило.') + '</p>' +
+    breakdown + '<h2>Ответы</h2><ul class="res">' + rows.join('') + '</ul><div class="row"><a class="btn wide" href="' + s.back + '">Готово</a></div>';
   updateBadge();
-  window.scrollTo(0, 0);
 }
 
-/* ---------- банк ошибок ---------- */
+/* ================= чтение ================= */
+function viewRead(){
+  const T = window.TEXTS, RT = window.READ_TYPES;
+  app.innerHTML = back('#learn', 'Учить') + '<h1>Чтение</h1><p class="sub">60 минут на 5 заданий: около 12 минут на каждое. Таймер меряет и скорость чтения в словах в минуту.</p>' +
+    '<div class="mods">' + T.map(t => {
+      const last = (S.read[t.id] || []).slice(-1)[0];
+      return '<a class="mod" href="#read-' + t.id + '"><span><span class="t">' + esc(t.title) + '</span><div class="p">' + esc(RT[t.type].name) + ' · ' + esc(t.topic) + '</div></span><span class="pct ' + (last ? (last.score / last.max >= .6 ? 'good' : 'bad') : '') + '">' + (last ? last.score + '/' + last.max : '›') + '</span></a>';
+    }).join('') +
+    '<a class="mod" href="#m9"><span><span class="t">Слово в контексте</span><div class="p">задание 5 · коллокации · ' + LEX.items.length + ' заданий</div></span><span class="arrow">›</span></a></div>' +
+    '<h2>Как решать каждый тип</h2>' + Object.values(RT).filter(r => r.name !== 'Слово в контексте').map(r => '<details class="det"><summary>' + esc(r.name) + '</summary><p>' + r.tip + '</p></details>').join('');
+}
+const words = s => s.trim().split(/\s+/).length;
+function textHTML(t){
+  if (t.parts) return t.parts.map(p => '<div class="para"><b>' + p.k + '. ' + esc(p.who) + '</b><p>' + esc(p.t) + '</p></div>').join('');
+  return t.text.split(/\n\s*\n/).map(p => '<p>' + esc(p).replace(/\[(\d)\]/g, '<span class="gap">$1</span>') + '</p>').join('');
+}
+function viewText(id){
+  const t = window.TEXTS.find(x => x.id === id); if (!t) return viewRead();
+  const RT = window.READ_TYPES[t.type], wc = t.parts ? t.parts.reduce((s, p) => s + words(p.t), 0) : words(t.text);
+  const hist = S.read[id] || [];
+  app.innerHTML = back('#read', 'Чтение') + '<h1>' + esc(t.title) + '</h1><p class="sub">' + esc(RT.name) + ' · ' + wc + ' слов · ' + t.qs.length + ' вопросов</p>' +
+    '<details class="det"><summary>Как решать</summary><p>' + RT.tip + '</p></details>' +
+    (hist.length ? '<p class="note">Прошлые попытки: ' + hist.slice(-3).map(h => h.score + '/' + h.max + (h.wpm ? ', ' + h.wpm + ' сл/мин' : '')).join(' · ') + '</p>' : '') +
+    '<div class="row"><button class="btn red wide" id="start">Начать: таймер 12 минут</button></div><p class="note">Сначала читаешь текст (засекается скорость), потом отвечаешь. Текст можно открыть в любой момент.</p>';
+  document.getElementById('start').onclick = () => readPhase(t, wc);
+}
+function readPhase(t, wc){
+  const st = Date.now();
+  app.innerHTML = '<div class="bar"><a href="#read-' + t.id + '">✕</a><span class="grow">Чтение</span><span id="clock"></span></div><article class="text">' + textHTML(t) + '</article>' +
+    '<div class="sticky"><button class="btn red wide" id="done">Прочитал, к заданиям</button></div>';
+  every(() => { const el = document.getElementById('clock'); if (el) el.textContent = fmtTime((Date.now() - st) / 1000) + ' / 12:00'; });
+  document.getElementById('done').onclick = () => {
+    const rs = (Date.now() - st) / 1000;
+    taskPhase(t, st, rs < 20 ? null : Math.round(wc / (rs / 60)));
+  };
+}
+function taskPhase(t, st, wpm){
+  const ans = {};
+  const letters = 'ABCDEFG';
+  let qs = '';
+  if (t.type === 'gap') {
+    qs = '<div class="frags">' + t.frags.map((f, i) => '<p><b>' + letters[i] + '.</b> ' + esc(f) + '</p>').join('') + '</div>' +
+      t.qs.map((q, i) => '<div class="rq" data-i="' + i + '"><div class="rqq">Пропуск ' + (i + 1) + '</div><div class="seg">' + t.frags.map((f, j) => '<button data-v="' + j + '">' + letters[j] + '</button>').join('') + '</div><div class="rfb"></div></div>').join('');
+  } else {
+    qs = t.qs.map((q, i) => {
+      const opts = t.type === 'tnb' ? ['TAK','NIE','BI'] : t.type === 'match' ? t.parts.map(p => p.k) : q.o;
+      const seg = t.type === 'mc' ? '<div class="opts">' + opts.map((o, j) => '<button class="opt" data-v="' + j + '">' + 'abc'[j] + ') ' + esc(o) + '</button>').join('') + '</div>'
+        : '<div class="seg">' + opts.map(o => '<button data-v="' + o + '">' + o + '</button>').join('') + '</div>';
+      return '<div class="rq" data-i="' + i + '"><div class="rqq">' + (i + 1) + '. ' + esc(q.q) + '</div>' + seg + '<div class="rfb"></div></div>';
+    }).join('');
+  }
+  app.innerHTML = '<div class="bar"><a href="#read-' + t.id + '">✕</a><span class="grow">' + esc(window.READ_TYPES[t.type].name) + '</span><span id="clock"></span></div>' +
+    (wpm ? '<p class="note">Скорость чтения: <b>' + wpm + ' слов в минуту</b>. ' + (wpm >= 150 ? 'Хороший темп для C1.' : wpm >= 110 ? 'Нормально, но можно быстрее: цель 150.' : 'Медленно для экзамена: цель 150 слов в минуту.') + '</p>' : '<p class="note">Скорость не засчитана: текст пролистан слишком быстро.</p>') +
+    '<button class="btn ghost wide" id="show">Открыть текст</button><div id="qs">' + qs + '</div>' +
+    '<div class="sticky"><button class="btn red wide" id="chk">Проверить</button></div>' +
+    '<div class="sheet" id="sheet" hidden><div class="sheetbar"><b>' + esc(t.title) + '</b><button class="btn ghost" id="close">Закрыть</button></div><article class="text">' + textHTML(t) + '</article></div>';
+  every(() => { const el = document.getElementById('clock'); if (el) { const s = (Date.now() - st) / 1000; el.textContent = fmtTime(s) + ' / 12:00'; el.className = s > 720 ? 'bad' : ''; } });
+  const sheet = document.getElementById('sheet');
+  document.getElementById('show').onclick = () => { sheet.hidden = false; document.body.style.overflow = 'hidden'; };
+  document.getElementById('close').onclick = () => { sheet.hidden = true; document.body.style.overflow = ''; };
+  app.querySelectorAll('.rq').forEach(r => r.querySelectorAll('button').forEach(b => b.onclick = () => {
+    if (r.dataset.done) return;
+    r.querySelectorAll('button').forEach(x => x.classList.remove('sel')); b.classList.add('sel'); ans[r.dataset.i] = b.dataset.v;
+  }));
+  document.getElementById('chk').onclick = e => {
+    if (Object.keys(ans).length < t.qs.length && !e.target.dataset.sure) { e.target.dataset.sure = 1; e.target.textContent = 'Не на все ответил. Проверить всё равно?'; return; }
+    clearInterval(ticker);
+    let score = 0;
+    app.querySelectorAll('.rq').forEach(r => {
+      const i = +r.dataset.i, q = t.qs[i], right = String(q.a), mine = ans[i];
+      const ok = mine === right; if (ok) score++;
+      r.dataset.done = 1;
+      r.querySelectorAll('button').forEach(b => { b.disabled = true; if (b.dataset.v === right) b.classList.add('right'); else if (b.dataset.v === mine) b.classList.add('wrong'); });
+      r.querySelector('.rfb').innerHTML = '<p class="' + (ok ? 'good' : 'bad') + '"><b>' + (ok ? 'Верно' : 'Неверно') + '.</b> <span class="note">' + esc(q.e) + '</span></p>';
+    });
+    const sec = Math.round((Date.now() - st) / 1000);
+    (S.read[t.id] = S.read[t.id] || []).push({score, max: t.qs.length, wpm, sec, at: Date.now()});
+    bump(); save();
+    const sb = app.querySelector('.sticky');
+    sb.innerHTML = '<div class="scorebar"><b class="' + (score / t.qs.length >= .6 ? 'good' : 'bad') + '">' + score + ' / ' + t.qs.length + '</b><span>' + fmtTime(sec) + (wpm ? ' · ' + wpm + ' сл/мин' : '') + '</span><a class="btn" href="#read">Готово</a></div>';
+    window.scrollTo({top: 0, behavior: 'smooth'});
+  };
+}
+
+/* ================= слушание ================= */
+let plVoice = null;
+function findVoice(){ try { plVoice = speechSynthesis.getVoices().find(v => /^pl/i.test(v.lang)) || null; } catch(e) { plVoice = null; } return plVoice; }
+if ('speechSynthesis' in window) { findVoice(); speechSynthesis.onvoiceschanged = findVoice; }
+function stopSpeech(){ try { speechSynthesis.cancel(); } catch(e) {} }
+function speak(text, onend){
+  stopSpeech();
+  const u = new SpeechSynthesisUtterance(text);
+  u.lang = 'pl-PL'; if (plVoice) u.voice = plVoice; u.rate = S.rate || 1;
+  u.onend = onend || null;
+  speechSynthesis.speak(u);
+}
+function viewListen(){
+  const L = window.LISTEN, news = L.filter(x => !x.long), long = L.filter(x => x.long);
+  const tts = 'speechSynthesis' in window;
+  const sc = id => { const a = S.listen[id]; return a ? (a[a.length - 1] ? 'good' : 'bad') : ''; };
+  app.innerHTML = back('#learn', 'Учить') + '<h1>Слушание</h1><p class="sub">Текст читает голос телефона. На экзамене короткие новости звучат один раз, поэтому в режиме экзамена повтор отключён.</p>' +
+    (!tts ? '<div class="trap">Этот браузер не умеет озвучивать текст. Открой приложение в Safari или Chrome.</div>' : '') +
+    '<div class="trap" id="novoice" hidden>На телефоне не найден польский голос. iPhone: Настройки → Универсальный доступ → Устный контент → Голоса → Польский. Android: Настройки → Синтез речи → Язык → Польский. Пока можно прочитать текст.</div>' +
+    '<div class="row"><label class="sw"><input type="checkbox" id="exam" checked> Режим экзамена</label><label class="sw"><input type="checkbox" id="slow"' + (S.rate < 1 ? ' checked' : '') + '> Медленнее</label></div>' +
+    '<h2>Новости: короткие сообщения</h2><div id="news">' + news.map((x, i) => listenCard(x, i + 1, sc(x.id))).join('') + '</div>' +
+    '<h2>Репортаж и интервью: TAK / NIE</h2>' + long.map(x => listenLong(x)).join('') +
+    '<details class="det"><summary>Как решать слушание</summary><p>Прочитай вопросы до прослушивания: так ты знаешь, что ловить. Варианты ответа почти всегда звучат в записи все, но правильный совпадает по смыслу, а не по словам. В задании с краткими ответами ответ должен грамматически подходить к вопросу: <i>Dokąd? — Do Krakowa</i>.</p></details>';
+  setTimeout(() => { const nv = document.getElementById('novoice'); if (nv && tts && !findVoice()) nv.hidden = false; }, 800);
+  document.getElementById('slow').onchange = e => { S.rate = e.target.checked ? 0.85 : 1; save(); };
+  const plays = {};
+  app.querySelectorAll('[data-play]').forEach(b => b.onclick = () => {
+    const id = b.dataset.play, x = L.find(y => y.id === id), exam = document.getElementById('exam').checked;
+    plays[id] = (plays[id] || 0) + 1;
+    const limit = x.long ? 2 : 1;
+    b.textContent = '▶ Звучит…';
+    speak(x.text, () => { b.textContent = exam && plays[id] >= limit ? 'Прослушано' : '▶ Ещё раз'; b.disabled = exam && plays[id] >= limit; });
+    if (exam && plays[id] >= limit) b.disabled = true;
+  });
+  app.querySelectorAll('[data-txt]').forEach(b => b.onclick = () => { const p = document.getElementById('tx-' + b.dataset.txt); p.hidden = !p.hidden; });
+  app.querySelectorAll('.lq').forEach(r => r.querySelectorAll('button[data-v]').forEach(b => b.onclick = () => {
+    if (r.dataset.done) return;
+    const id = r.dataset.id, x = L.find(y => y.id === id), qi = r.dataset.q;
+    const q = qi != null ? x.tf[+qi] : x, right = String(q.a), ok = b.dataset.v === right;
+    r.dataset.done = 1;
+    r.querySelectorAll('button[data-v]').forEach(y => { y.disabled = true; if (y.dataset.v === right) y.classList.add('right'); else if (y === b) y.classList.add('wrong'); });
+    r.querySelector('.rfb').innerHTML = '<p class="' + (ok ? 'good' : 'bad') + '"><b>' + (ok ? 'Верно' : 'Неверно') + '.</b> <span class="note">' + esc(q.e) + '</span></p>';
+    const key = qi != null ? id + '.' + qi : id;
+    (S.listen[key] = S.listen[key] || []).push(ok ? 1 : 0); bump(); save();
+  }));
+}
+function listenCard(x, n, cls){
+  return '<div class="lcard"><div class="lhead"><b class="' + cls + '">Сообщение ' + n + '</b><button class="btn small" data-play="' + x.id + '">▶ Слушать</button></div>' +
+    '<div class="lq" data-id="' + x.id + '"><div class="rqq">' + esc(x.q) + '</div><div class="opts">' + x.o.map((o, j) => '<button class="opt" data-v="' + j + '">' + 'abc'[j] + ') ' + esc(o) + '</button>').join('') + '</div><div class="rfb"></div></div>' +
+    '<button class="link" data-txt="' + x.id + '">Показать текст</button><p class="ltext" id="tx-' + x.id + '" hidden>' + esc(x.text) + '</p></div>';
+}
+function listenLong(x){
+  return '<div class="lcard"><div class="lhead"><b>' + esc(x.title) + '</b><button class="btn small" data-play="' + x.id + '">▶ Слушать</button></div><p class="note">Звучит два раза. Сначала прочитай утверждения.</p>' +
+    x.tf.map((q, i) => '<div class="lq" data-id="' + x.id + '" data-q="' + i + '"><div class="rqq">' + (i + 1) + '. ' + esc(q.q) + '</div><div class="seg"><button data-v="TAK">TAK</button><button data-v="NIE">NIE</button></div><div class="rfb"></div></div>').join('') +
+    '<button class="link" data-txt="' + x.id + '">Показать текст</button><p class="ltext" id="tx-' + x.id + '" hidden>' + esc(x.text) + '</p></div>';
+}
+
+/* ================= слова ================= */
+function viewVocab(){
+  app.innerHTML = back('#learn', 'Учить') + '<h1>Слова</h1><p class="sub">Карточки с интервальным повторением. Новые слова: до 10 за раз. Повтор через 1, 3, 7, 16 и 35 дней.</p>' +
+    '<div class="mods">' + window.DECKS.map(d => {
+      const n = cardsNew(d.key).length, du = cardsDue(d.key).length, l = cardsLearned(d.key);
+      return '<a class="mod" href="#vocab-' + d.key + '"><span><span class="t">' + esc(d.name) + '</span><div class="p">' + esc(d.note) + '</div><div class="p">' + d.cards.length + ' карточек · новых ' + n + ' · выучено ' + l + '</div></span><span class="pct ' + (du ? 'bad' : '') + '">' + (du ? du : '›') + '</span></a>';
+    }).join('') + '</div>' +
+    '<h2>Сторона карточки</h2><div class="seg wide" id="dir"><button data-v="pl" class="' + (S.vdir !== 'ru' ? 'sel' : '') + '">Польский → русский</button><button data-v="ru" class="' + (S.vdir === 'ru' ? 'sel' : '') + '">Русский → польский</button></div>' +
+    '<p class="note">Русский → польский труднее, но именно так слова нужны в письме и говорении.</p>';
+  app.querySelectorAll('#dir button').forEach(b => b.onclick = () => { S.vdir = b.dataset.v; save(); viewVocab(); });
+}
+function viewDeck(key){
+  const d = window.DECKS.find(x => x.key === key); if (!d) return viewVocab();
+  const ids = shuffle(cardsDue(key)).concat(shuffle(cardsNew(key)).slice(0, 10));
+  if (!ids.length) {
+    app.innerHTML = back('#vocab', 'Слова') + '<h1>' + esc(d.name) + '</h1><div class="empty"><b>На сегодня всё</b>Новые карточки закончились, а повтор ещё не наступил.</div>' +
+      '<h2>Все карточки</h2><ul class="res">' + d.cards.map(c => '<li><b>' + esc(c[0]) + '</b> — ' + esc(c[1]) + '<div class="note">' + esc(c[2]) + '</div></li>').join('') + '</ul>';
+    return;
+  }
+  startCards(ids, d.name, '#vocab');
+}
+function startCards(ids, title, backH){
+  sess = {kind:'cards', q: ids.map(id => ({id})), i:0, right:0, title, back: backH, total: ids.length};
+  showCard();
+}
+function showCard(){
+  const s = sess, x = s.q[s.i], c = CARDS[x.id], ru = S.vdir === 'ru';
+  const front = ru ? c.b : c.f, backTxt = ru ? c.f : c.b;
+  app.innerHTML = '<div class="bar"><a href="' + s.back + '">✕</a><div class="track"><i style="width:' + (s.i / s.q.length * 100) + '%"></i></div><span>' + (s.i + 1) + '/' + s.q.length + '</span></div>' +
+    '<div class="flash" id="fl"><div class="tag">' + esc(window.DECKS.find(d => d.key === c.deck).name) + (S.cards[x.id] ? '' : ' · новая') + '</div><div class="ff">' + esc(front) + '</div><div class="fb2" hidden><div class="fbk">' + esc(backTxt) + '</div><div class="fx">' + esc(c.x) + '</div></div></div>' +
+    '<div class="actions" id="act"><button class="btn red wide" id="flip">Показать ответ</button></div>';
+  document.getElementById('flip').onclick = () => {
+    app.querySelector('.fb2').hidden = false;
+    document.getElementById('act').innerHTML = '<button class="btn ghost" id="no">Не знал</button><button class="btn" id="yes">Знал</button>';
+    document.getElementById('no').onclick = () => rateCard(x, false);
+    document.getElementById('yes').onclick = () => rateCard(x, true);
+  };
+}
+function rateCard(x, ok){
+  const s = sess, t = today(), r = S.cards[x.id] || {b:0, d:0, n:0, c:0};
+  if (!x.re) {
+    r.n++; if (ok) r.c++; r.t = Date.now();
+    if (!ok) { r.b = 1; r.d = t + 1; }
+    else { r.b = Math.max(1, r.b) + 1; r.d = t + (INT[r.b] || 60); }
+    S.cards[x.id] = r; bump(); save(); if (ok) s.right++;
+  }
+  if (!ok && !x.re) s.q.splice(Math.min(s.i + 4, s.q.length), 0, {id: x.id, re: true});
+  s.i++;
+  if (s.i < s.q.length) return showCard();
+  app.innerHTML = '<h1>' + s.right + ' из ' + s.total + '</h1><p class="sub">' + esc(s.title) + '</p>' + meterHTML(s.right, s.total, s.total * .6) +
+    '<p class="note">Невыученные карточки вернутся завтра.</p><div class="row"><a class="btn wide" href="' + s.back + '">Готово</a></div>';
+  updateBadge();
+}
+
+/* ================= письмо ================= */
+const CHECKLIST = ['Тезис есть во вступлении и повторён в выводе','В каждом абзаце одна мысль и пример','Есть контраргумент','В каждом абзаце хотя бы одна связка','2–3 причастия или деепричастия','Окончания после числительных и предлогов проверены','Запятые перед że, który, ponieważ, aby, gdy','Объём 360–440 слов'];
+function viewWrite(tab){
+  const Wr = window.WRITING;
+  app.innerHTML = back('#learn', 'Учить') + '<h1>Письмо</h1><p class="sub">90 минут. Рекомендуемый набор III: одна работа на 400 слов.</p>' +
+    '<div class="tabs"><button data-h="#write" class="' + (tab === 'rule' ? 'on' : '') + '">Как писать</button><button data-h="#write-tpl" class="' + (tab === 'tpl' ? 'on' : '') + '">Шаблоны</button><button data-h="#write-pad" class="' + (tab === 'pad' ? 'on' : '') + '">Черновик</button></div><div id="tab"></div>';
+  app.querySelectorAll('.tabs button').forEach(b => b.onclick = () => { history.replaceState(null, '', b.dataset.h); route(); });
+  const box = document.getElementById('tab');
+  if (tab === 'rule') { box.innerHTML = '<div class="rule">' + Wr.rule + '</div><div class="row"><a class="btn ghost wide" href="#vocab-lac">Учить связки для эссе</a></div>'; return; }
+  if (tab === 'tpl') { box.innerHTML = Wr.templates.map(t => '<details class="det"><summary>' + esc(t.name) + '</summary><div class="rule">' + t.body + '</div></details>').join(''); return; }
+  const ti = S.drafts.cur ?? 0;
+  const dr = (S.drafts[ti] || {});
+  box.innerHTML = '<label class="lbl" for="topic">Тема</label><select id="topic" class="sel">' + Wr.topics.map((t, i) => '<option value="' + i + '"' + (i == ti ? ' selected' : '') + '>' + esc(t) + '</option>').join('') + '</select>' +
+    '<p class="q small" id="tq">' + esc(Wr.topics[ti]) + '</p>' +
+    '<div class="row"><button class="btn ghost" id="tm">Таймер 90 минут</button><span id="clock" class="clockbig"></span></div>' +
+    '<textarea id="pad" class="pad" spellcheck="false" lang="pl" placeholder="Pisz tutaj…">' + esc(dr.text || '') + '</textarea>' +
+    '<div class="wc"><span id="wc"></span><span class="note">Сохраняется автоматически</span></div>' +
+    '<h2>Самопроверка</h2><div class="checks">' + CHECKLIST.map((c, i) => '<label><input type="checkbox" data-i="' + i + '"' + ((dr.chk || [])[i] ? ' checked' : '') + '> ' + esc(c) + '</label>').join('') + '</div>' +
+    '<div class="row"><button class="btn wide" id="cp">Скопировать текст</button></div><p class="note" id="msg">Скопируй текст и пришли мне в чат проекта: проверю по критериям 10/18/12 и разберу ошибки.</p>';
+  const pad = document.getElementById('pad'), wc = document.getElementById('wc');
+  const upd = () => { const n = pad.value.trim() ? words(pad.value) : 0; wc.innerHTML = '<b class="' + (n >= 360 && n <= 440 ? 'good' : '') + '">' + n + '</b> / 400 слов'; };
+  upd();
+  let tmo;
+  pad.oninput = () => { upd(); clearTimeout(tmo); tmo = setTimeout(() => { (S.drafts[ti] = S.drafts[ti] || {}).text = pad.value; S.drafts[ti].at = Date.now(); save(); }, 600); };
+  document.getElementById('topic').onchange = e => { S.drafts.cur = +e.target.value; save(); viewWrite('pad'); };
+  app.querySelectorAll('.checks input').forEach(c => c.onchange = () => { const d = S.drafts[ti] = S.drafts[ti] || {}; d.chk = d.chk || []; d.chk[+c.dataset.i] = c.checked; save(); });
+  document.getElementById('tm').onclick = () => {
+    const end = Date.now() + 90 * 60000;
+    every(() => { const el = document.getElementById('clock'); if (!el) return; const r = (end - Date.now()) / 1000; el.textContent = r > 0 ? fmtTime(r) : 'Время вышло'; el.className = 'clockbig' + (r < 600 ? ' bad' : ''); });
+  };
+  document.getElementById('cp').onclick = async () => {
+    const txt = 'Temat: ' + Wr.topics[ti] + '\n\n' + pad.value;
+    try { await navigator.clipboard.writeText(txt); document.getElementById('msg').textContent = 'Скопировано. Вставь в чат проекта.'; }
+    catch(e) { pad.select(); document.getElementById('msg').textContent = 'Текст выделен: скопируй его вручную.'; }
+  };
+}
+
+/* ================= говорение ================= */
+let rec = null, recChunks = [];
+function stopRec(){ try { if (rec && rec.state !== 'inactive') rec.stop(); } catch(e) {} }
+function viewSpeak(tab){
+  const Sp = window.SPEAKING;
+  app.innerHTML = back('#learn', 'Учить') + '<h1>Говорение</h1><p class="sub">Два монолога. Говорить медленно и структурно выгоднее, чем быстро.</p>' +
+    '<div class="tabs"><button data-h="#speak" class="' + (tab === 'rule' ? 'on' : '') + '">Формат и фразы</button><button data-h="#speak-train" class="' + (tab === 'train' ? 'on' : '') + '">Тренировка</button></div><div id="tab"></div>';
+  app.querySelectorAll('.tabs button').forEach(b => b.onclick = () => { history.replaceState(null, '', b.dataset.h); route(); });
+  const box = document.getElementById('tab');
+  if (tab === 'rule') {
+    box.innerHTML = '<div class="rule">' + Sp.rule + '<h4>Фразы, которые выручают</h4><ul>' + Sp.phrases.map(p => '<li><i>' + esc(p) + '</i></li>').join('') + '</ul></div><div class="row"><a class="btn red wide" href="#speak-train">К тренировке</a></div>';
+    return;
+  }
+  box.innerHTML = '<div class="seg wide"><button id="t1">Задание 1: монолог</button><button id="t2">Задание 2: текст</button></div><div id="task"></div>';
+  document.getElementById('t1').onclick = () => speakTask(1);
+  document.getElementById('t2').onclick = () => speakTask(2);
+  speakTask(1);
+}
+function speakTask(k){
+  const Sp = window.SPEAKING;
+  document.querySelectorAll('.seg.wide button').forEach((b, i) => b.classList.toggle('sel', i === k - 1));
+  const box = document.getElementById('task');
+  let html;
+  if (k === 1) { const p = Sp.task1[Math.floor(Math.random() * Sp.task1.length)]; html = '<div class="card"><div class="tag">Wypowiedź na temat</div><p class="q">' + esc(p) + '</p></div>'; }
+  else { const p = Sp.task2[Math.floor(Math.random() * Sp.task2.length)]; html = '<div class="card"><div class="tag">Przeczytaj, streść i wyraź opinię</div><p class="q small">' + esc(p.t) + '</p><p><b>' + esc(p.q) + '</b></p></div>'; }
+  box.innerHTML = html +
+    '<div class="row"><button class="btn ghost" id="other">Другая тема</button></div>' +
+    '<div class="timers"><button class="btn" id="prep">Подготовка 5:00</button><button class="btn red" id="talk">Говорю 4:00</button></div><div class="clockbig" id="clock"></div>' +
+    '<div class="row"><button class="btn ghost" id="rec">● Записать себя</button></div><div id="player"></div>' +
+    '<h2>Оцени себя после ответа</h2><div class="checks">' +
+    ['Был тезис и вывод', 'Два аргумента с примерами', (k === 1 ? 'Рассмотрел другую точку зрения' : 'Пересказал своими словами, не читая'), 'Не было долгих пауз', 'Использовал 3+ фразы из списка', 'Проверил окончания в сложных местах'].map(c => '<label><input type="checkbox"> ' + esc(c) + '</label>').join('') + '</div>';
+  document.getElementById('other').onclick = () => speakTask(k);
+  const run = (sec, label) => { const end = Date.now() + sec * 1000; every(() => { const el = document.getElementById('clock'); if (!el) return; const r = (end - Date.now()) / 1000; el.textContent = r > 0 ? label + ': ' + fmtTime(r) : label + ': время вышло'; }); };
+  document.getElementById('prep').onclick = () => run(300, 'Подготовка');
+  document.getElementById('talk').onclick = () => { run(240, 'Монолог'); S.speak = (S.speak || 0) + 1; bump(); save(); };
+  document.getElementById('rec').onclick = async e => {
+    const b = e.target;
+    if (rec && rec.state === 'recording') { rec.stop(); return; }
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({audio: true});
+      recChunks = []; rec = new MediaRecorder(stream);
+      rec.ondataavailable = ev => recChunks.push(ev.data);
+      rec.onstop = () => { stream.getTracks().forEach(t => t.stop()); const url = URL.createObjectURL(new Blob(recChunks, {type: rec.mimeType})); const pl = document.getElementById('player'); if (pl) pl.innerHTML = '<audio controls src="' + url + '"></audio><p class="note">Послушай себя: где паузы, где ошибки в окончаниях. Запись не сохраняется.</p>'; b.textContent = '● Записать заново'; };
+      rec.start(); b.textContent = '■ Остановить запись';
+    } catch(err) { document.getElementById('player').innerHTML = '<p class="note">Микрофон недоступен здесь. Запиши ответ диктофоном телефона.</p>'; }
+  };
+}
+
+/* ================= Повтор ================= */
 function viewReview(){
-  const d = due(), all = Object.keys(S.items).filter(id => ITEMS[id] && S.items[id].b > 0);
+  const d = due(), cd = cardsDue(), t = today();
+  const all = Object.keys(S.items).filter(id => ITEMS[id] && S.items[id].b > 0);
   const learned = Object.keys(S.items).filter(id => S.items[id].m && !(S.items[id].b > 0)).length;
-  const t = today();
   const soon = all.filter(id => S.items[id].d > t).sort((x, y) => S.items[x].d - S.items[y].d);
   const byMod = MODS.map(m => [m, all.filter(id => ITEMS[id].n === m.n).length]).filter(x => x[1]);
-  app.innerHTML =
-    '<h1>Банк ошибок</h1><p class="sub">Каждая ошибка возвращается через 1, 3, 7, 16 и 35 дней. Пять верных ответов подряд, и она считается выученной.</p>' +
-    (d.length
-      ? '<section class="score"><div class="big">' + d.length + '<small> на сегодня</small></div><div class="row"><button class="btn red wide" id="go">Начать повтор</button></div></section>'
-      : '<div class="empty"><b>На сегодня всё повторено</b>' + (soon.length ? 'Следующие ' + countOn(soon, S.items[soon[0]].d) + ' заданий вернутся ' + whenTxt(S.items[soon[0]].d - t) + '.' : 'Ошибок пока нет. Они появятся после первых тренировок.') + '</div>') +
-    '<div class="stat"><div><b>' + all.length + '</b><span>в банке</span></div><div><b>' + learned + '</b><span>выучено</span></div><div><b>' + soon.length + '</b><span>ждут своего дня</span></div></div>' +
-    (byMod.length ? '<h2>По типам заданий</h2><ul class="res">' + byMod.map(([m, c]) => '<li><a href="#m' + m.n + '-train">' + m.n + '. ' + esc(m.title) + '</a>: ' + c + '</li>').join('') + '</ul>' : '');
-  const g = document.getElementById('go');
-  if (g) g.onclick = () => startPractice({ids: shuffle(d).slice(0, 30), title: 'Повтор ошибок', back: '#review', mode: 'review'});
+  app.innerHTML = '<h1>Повтор</h1><p class="sub">Только то, что ты ещё не знаешь. Пять верных ответов подряд в разные дни, и задание выучено.</p>' +
+    (d.length ? '<a class="cta" href="#" id="gr"><b>Ошибки в заданиях: ' + d.length + '</b><span>грамматика и слово в контексте</span></a>' : '') +
+    (cd.length ? '<a class="cta" href="#" id="vc"><b>Слова: ' + cd.length + '</b><span>карточки на сегодня</span></a>' : '') +
+    (!d.length && !cd.length ? '<div class="empty"><b>На сегодня всё повторено</b>' + (soon.length ? 'Следующие задания вернутся ' + (S.items[soon[0]].d - t === 1 ? 'завтра' : 'через ' + plural(S.items[soon[0]].d - t, 'день', 'дня', 'дней')) + '.' : 'Ошибки появятся после первых тренировок.') + '</div>' : '') +
+    '<div class="stat"><div><b>' + all.length + '</b><span>ошибок в банке</span></div><div><b>' + learned + '</b><span>исправлено навсегда</span></div><div><b>' + cardsLearned() + '</b><span>слов выучено</span></div></div>' +
+    (byMod.length ? '<h2>Где ошибки</h2><ul class="res">' + byMod.map(([m, c]) => '<li><a href="#m' + m.n + '-train">' + (m.n === 9 ? '' : m.n + '. ') + esc(m.title) + '</a>: ' + c + '</li>').join('') + '</ul>' : '');
+  const g = document.getElementById('gr'); if (g) g.onclick = e => { e.preventDefault(); startPractice({ids: shuffle(d).slice(0, 30), title: 'Повтор ошибок', back: '#review', mode: 'review'}); };
+  const v = document.getElementById('vc'); if (v) v.onclick = e => { e.preventDefault(); startCards(shuffle(cd).slice(0, 40), 'Повтор слов', '#review'); };
 }
-const countOn = (ids, day) => ids.filter(id => S.items[id].d === day).length;
-const whenTxt = k => k === 1 ? 'завтра' : 'через ' + k + ' дн.';
 
-/* ---------- прогресс ---------- */
+/* ================= Проверка ================= */
+function viewCheck(){
+  const fulls = S.tests.filter(t => t.n === 'full').slice(-3).reverse();
+  app.innerHTML = '<h1>Проверка</h1><p class="sub">Без подсказок, с таймером, как на экзамене. Ошибки всё равно уходят в банк.</p><div class="mods">' +
+    '<button class="mod btnmod" id="full"><span><span class="t">Пробный по грамматике</span><div class="p">все 8 типов · 75 заданий · 60 минут · балл из 40</div></span><span class="arrow">›</span></button>' +
+    '<button class="mod btnmod" id="mix"><span><span class="t">Экспресс-проверка всех тем</span><div class="p">20 заданий: по 2 из каждого типа + слово в контексте · 15 минут</div></span><span class="arrow">›</span></button>' +
+    '<button class="mod btnmod" id="rd"><span><span class="t">Текст на время</span><div class="p">чтение, 12 минут, следующий непрочитанный текст</div></span><span class="arrow">›</span></button>' +
+    '<a class="mod" href="#listen"><span><span class="t">Слушание</span><div class="p">новости на одно прослушивание</div></span><span class="arrow">›</span></a>' +
+    '<a class="mod" href="#mocks"><span><span class="t">Мои пробные экзамены</span><div class="p">баллы по 5 частям из официальных вариантов</div></span><span class="arrow">›</span></a>' +
+    '<a class="mod" href="#progress"><span><span class="t">Прогресс и перенос</span><div class="p">статистика, перенос на другое устройство</div></span><span class="arrow">›</span></a></div>' +
+    '<h2>Мини-экзамен по одному типу</h2><div class="chips">' + GRAM.map(m => '<a class="chip" href="#m' + m.n + '-train">' + m.n + '. ' + esc(m.title) + '</a>').join('') + '</div>' +
+    (fulls.length ? '<h2>Пробные по грамматике</h2><ul class="res">' + fulls.map(t => '<li>' + new Date(t.at).toLocaleDateString('ru-RU') + ': <b class="' + (t.score >= 24 ? 'good' : 'bad') + '">' + t.score + ' / 40</b> за ' + fmtTime(t.sec) + '</li>').join('') + '</ul>' : '');
+  document.getElementById('full').onclick = () => {
+    const ids = []; GRAM.forEach(m => ids.push(...shuffle(m.items.map(i => i.id)).slice(0, m.n === 2 ? 5 : 10)));
+    startTest({ids, title: 'Пробный по грамматике', back: '#check', full: true, limit: 3600});
+  };
+  document.getElementById('mix').onclick = () => {
+    const ids = []; GRAM.forEach(m => ids.push(...shuffle(m.items.map(i => i.id)).slice(0, 2))); ids.push(...shuffle(LEX.items.map(i => i.id)).slice(0, 4));
+    startTest({ids: shuffle(ids), title: 'Экспресс-проверка', back: '#check', limit: 900});
+  };
+  document.getElementById('rd').onclick = () => { location.hash = '#read-' + pickText().id; };
+}
+function viewMocks(){
+  const parts = [['l','Слушание'],['r','Чтение'],['g','Грамматика'],['w','Письмо'],['s','Говорение']];
+  app.innerHTML = back('#check', 'Проверка') + '<h1>Мои пробные экзамены</h1><p class="sub">Впиши баллы после диагностики и каждого пробного экзамена из официальных вариантов. Порог 24 в каждой части.</p>' +
+    (S.mocks.length ? '<div class="scroll"><table class="tbl mock"><tr><th>Вариант</th>' + parts.map(p => '<th>' + p[1].slice(0, 4) + '.</th>').join('') + '<th></th></tr>' +
+      S.mocks.map((m, i) => '<tr><td>' + esc(m.name) + '<div class="note">' + new Date(m.at).toLocaleDateString('ru-RU') + '</div></td>' + parts.map(p => '<td class="' + (m[p[0]] == null ? '' : m[p[0]] >= 24 ? 'good' : 'bad') + '">' + (m[p[0]] ?? '—') + '</td>').join('') + '<td><button class="link" data-del="' + i + '">✕</button></td></tr>').join('') + '</table></div>' : '<div class="empty"><b>Пока нет записей</b>Первая запись: диагностика по образцу 2017.</div>') +
+    '<h2>Добавить</h2><form id="mf" class="mform"><label class="lbl">Вариант<select name="name" class="sel"><option>Диагностика (образец 2017)</option><option>Пробный 1 (ноябрь 2022)</option><option>Пробный 2 (апрель 2023)</option><option>Пробный 3 (апрель 2024)</option><option>Другой вариант</option></select></label>' +
+    '<div class="grid5">' + parts.map(p => '<label class="lbl">' + p[1] + '<input name="' + p[0] + '" type="number" inputmode="decimal" min="0" max="40" step="0.5" class="num" placeholder="—"></label>').join('') + '</div>' +
+    '<button class="btn red wide" type="submit">Сохранить</button></form>';
+  document.getElementById('mf').onsubmit = e => {
+    e.preventDefault(); const f = new FormData(e.target), m = {name: f.get('name'), at: Date.now()};
+    parts.forEach(p => { const v = f.get(p[0]); if (v !== '' && v != null) m[p[0]] = Math.min(40, Math.max(0, +v)); });
+    S.mocks.push(m); save(); viewMocks();
+  };
+  app.querySelectorAll('[data-del]').forEach(b => b.onclick = () => { if (b.dataset.sure) { S.mocks.splice(+b.dataset.del, 1); save(); viewMocks(); } else { b.dataset.sure = 1; b.textContent = 'Удалить?'; } });
+}
 function viewProgress(){
-  const total = MODS.reduce((s, m) => s + m.items.length, 0);
-  const seenAll = MODS.reduce((s, m) => s + seen(m), 0);
+  const total = GRAM.reduce((s, m) => s + m.items.length, 0), seenAll = GRAM.reduce((s, m) => s + seen(m), 0);
   const ans = Object.values(S.days).reduce((s, x) => s + x, 0);
-  const rows = MODS.map(m => {
-    const a = acc(m.n), h = S.hist[m.n] || [];
-    const lt = S.tests.filter(t => t.n === m.n).slice(-1)[0];
-    return '<tr><td><a href="#m' + m.n + '">' + m.n + '. ' + esc(m.title) + '</a></td><td class="' + (a == null ? '' : a >= .6 ? 'good' : 'bad') + '">' + (a == null ? '—' : Math.round(a * 100) + '%') + '</td><td>' + h.length + '</td><td>' + (lt ? lt.score + '/5' : '—') + '</td></tr>';
-  }).join('');
-  app.innerHTML =
-    '<h1>Прогресс</h1><p class="sub">Точность считается по последним 20 ответам в каждом типе. Цель: 60% и выше везде, лучше 75%.</p>' +
-    '<div class="stat"><div><b>' + seenAll + '/' + total + '</b><span>заданий пройдено</span></div><div><b>' + ans + '</b><span>ответов всего</span></div><div><b>' + streak() + '</b><span>дней подряд</span></div></div>' +
-    '<div class="scroll"><table class="tbl" style="margin-top:16px"><tr><th>Тип</th><th>Точность</th><th>Ответов</th><th>Мини-экзамен</th></tr>' + rows + '</table></div>' +
-    '<h2>Перенос прогресса</h2><p class="note">Прогресс хранится в этом браузере. Чтобы перенести его на другое устройство, скопируй код и вставь его там.</p>' +
-    '<div class="row"><button class="btn ghost" id="cp">Скопировать код прогресса</button></div>' +
-    '<textarea class="io" id="io" placeholder="Сюда вставь код с другого устройства"></textarea>' +
+  const rows = MODS.map(m => { const a = acc(m.n), h = S.hist[m.n] || [], lt = S.tests.filter(t => t.n === m.n).slice(-1)[0];
+    return '<tr><td><a href="#m' + m.n + '">' + (m.n === 9 ? 'Чт.5' : m.n) + '. ' + esc(m.title) + '</a></td><td class="' + (a == null ? '' : a >= .6 ? 'good' : 'bad') + '">' + (a == null ? '—' : pct(a)) + '</td><td>' + h.length + '</td><td>' + (lt ? lt.score + '/5' : '—') + '</td></tr>'; }).join('');
+  const reads = window.TEXTS.map(t => { const h = S.read[t.id] || [], l = h[h.length - 1]; return '<tr><td>' + esc(t.title) + '</td><td>' + (l ? l.score + '/' + l.max : '—') + '</td><td>' + (l && l.wpm ? l.wpm : '—') + '</td></tr>'; }).join('');
+  app.innerHTML = back('#check', 'Проверка') + '<h1>Прогресс</h1>' +
+    '<div class="stat"><div><b>' + seenAll + '/' + total + '</b><span>заданий грамматики</span></div><div><b>' + ans + '</b><span>ответов всего</span></div><div><b>' + streak() + '</b><span>дней подряд</span></div></div>' +
+    '<h2>Задания</h2><div class="scroll"><table class="tbl"><tr><th>Тип</th><th>Точность</th><th>Ответов</th><th>Мини</th></tr>' + rows + '</table></div>' +
+    '<h2>Чтение</h2><div class="scroll"><table class="tbl"><tr><th>Текст</th><th>Баллы</th><th>Сл/мин</th></tr>' + reads + '</table></div>' +
+    '<h2>Перенос на другое устройство</h2><p class="note">Прогресс хранится в этом браузере. Скопируй код и вставь его на другом устройстве: данные объединятся.</p>' +
+    '<div class="row"><button class="btn ghost" id="cp">Скопировать код прогресса</button></div><textarea class="io" id="io" placeholder="Сюда вставь код с другого устройства"></textarea>' +
     '<div class="row"><button class="btn ghost" id="im">Загрузить из кода</button><button class="btn ghost" id="rs">Сбросить всё</button></div><p class="note" id="msg"></p>';
   const msg = document.getElementById('msg'), io = document.getElementById('io');
-  document.getElementById('cp').onclick = async () => {
-    const code = btoa(unescape(encodeURIComponent(JSON.stringify(S))));
-    io.value = code; io.select();
-    try { await navigator.clipboard.writeText(code); msg.textContent = 'Код скопирован. Вставь его в это же поле на другом устройстве.'; }
-    catch(e) { msg.textContent = 'Выдели код в поле и скопируй вручную.'; }
-  };
-  document.getElementById('im').onclick = () => {
-    try {
-      const o = JSON.parse(decodeURIComponent(escape(atob(io.value.trim()))));
-      if (!o || o.v !== 1 || typeof o.items !== 'object') throw 0;
-      merge(o); save(); msg.textContent = 'Прогресс объединён с этим устройством.'; setTimeout(route, 800);
-    } catch(e) { msg.textContent = 'Код не распознан. Скопируй его заново целиком.'; }
-  };
+  document.getElementById('cp').onclick = async () => { const code = btoa(unescape(encodeURIComponent(JSON.stringify(S)))); io.value = code; io.select(); try { await navigator.clipboard.writeText(code); msg.textContent = 'Код скопирован.'; } catch(e) { msg.textContent = 'Выдели код в поле и скопируй вручную.'; } };
+  document.getElementById('im').onclick = () => { try { const o = JSON.parse(decodeURIComponent(escape(atob(io.value.trim())))); if (!o || !o.v || typeof o.items !== 'object') throw 0; merge(o); save(); msg.textContent = 'Прогресс объединён.'; setTimeout(route, 800); } catch(e) { msg.textContent = 'Код не распознан. Скопируй его заново целиком.'; } };
   let armed = false;
-  document.getElementById('rs').onclick = e => {
-    if (!armed) { armed = true; e.target.textContent = 'Точно сбросить? Нажми ещё раз'; return; }
-    S = blank(); save(); route();
-  };
+  document.getElementById('rs').onclick = e => { if (!armed) { armed = true; e.target.textContent = 'Точно сбросить? Нажми ещё раз'; return; } S = blank(); save(); route(); };
 }
-/* Объединение: по каждому заданию берём более свежую запись */
 function merge(o){
-  for (const id in o.items) { const a = S.items[id], b = o.items[id]; if (!a || (b.t || 0) > (a.t || 0)) S.items[id] = b; }
-  for (const n in o.hist) if ((o.hist[n] || []).length > (S.hist[n] || []).length) S.hist[n] = o.hist[n];
-  for (const d in o.days) S.days[d] = Math.max(S.days[d] || 0, o.days[d]);
-  const seenT = new Set(S.tests.map(t => t.at));
-  (o.tests || []).forEach(t => { if (!seenT.has(t.at)) S.tests.push(t); });
-  S.tests.sort((x, y) => x.at - y.at);
+  const newer = (a, b) => !a || (b.t || b.at || 0) > (a.t || a.at || 0);
+  for (const id in o.items || {}) if (newer(S.items[id], o.items[id])) S.items[id] = o.items[id];
+  for (const id in o.cards || {}) if (newer(S.cards[id], o.cards[id])) S.cards[id] = o.cards[id];
+  for (const n in o.hist || {}) if ((o.hist[n] || []).length > (S.hist[n] || []).length) S.hist[n] = o.hist[n];
+  for (const d in o.days || {}) S.days[d] = Math.max(S.days[d] || 0, o.days[d]);
+  for (const k in o.plan || {}) S.plan[k] = 1;
+  for (const k in o.read || {}) if ((o.read[k] || []).length > (S.read[k] || []).length) S.read[k] = o.read[k];
+  for (const k in o.listen || {}) if ((o.listen[k] || []).length > (S.listen[k] || []).length) S.listen[k] = o.listen[k];
+  for (const k in o.drafts || {}) if (k !== 'cur' && newer(S.drafts[k], o.drafts[k])) S.drafts[k] = o.drafts[k];
+  const seenT = new Set(S.tests.map(t => t.at)); (o.tests || []).forEach(t => { if (!seenT.has(t.at)) S.tests.push(t); }); S.tests.sort((x, y) => x.at - y.at);
+  const seenM = new Set(S.mocks.map(t => t.at)); (o.mocks || []).forEach(t => { if (!seenM.has(t.at)) S.mocks.push(t); }); S.mocks.sort((x, y) => x.at - y.at);
+}
+
+/* ================= План ================= */
+function viewPlan(){
+  const W = window.PLAN, c = curWeek(), [dn, tot] = planDone();
+  app.innerHTML = '<h1>Путь к C1</h1><p class="sub">18 недель до экзамена 10–11 апреля. Сделано занятий: ' + dn + ' из ' + tot + '. Нажми на неделю, чтобы открыть занятия.</p>' +
+    '<div class="progline"><i style="width:' + (dn / tot * 100) + '%"></i></div>' +
+    '<ol class="route">' + W.map((w, i) => {
+      const d = P(w.d), done = w.s.filter((s, k) => s && S.plan[i + '-' + k]).length, all = w.s.filter(Boolean).length;
+      const cls = ['st', i < c ? 'past' : '', i === c ? 'now' : '', w.mock ? 'mock' : '', done === all ? 'full' : ''].join(' ');
+      return '<li class="' + cls + '"><details' + (i === c ? ' open' : '') + '><summary><span class="dot"></span><span class="wk">' + (i + 1) + '</span><span class="wt"><b>' + esc(w.t) + '</b>' + (w.mock ? '<span class="badge2">пробный</span>' : '') + (i === c ? '<span class="here">ты здесь</span>' : '') + '<span class="wd">' + fmtD(d) + ' – ' + fmtD(addD(d, 6)) + ' · ' + done + '/' + all + '</span></span></summary>' +
+        '<p class="wg">' + esc(w.g) + '</p>' + w.s.map((s, k) => s ? '<div class="sess' + (S.plan[i + '-' + k] ? ' dn' : '') + '"><input type="checkbox" class="chk" data-k="' + i + '-' + k + '"' + (S.plan[i + '-' + k] ? ' checked' : '') + ' aria-label="Сделано"><div><div class="k">' + KINDS[k] + '</div><div class="t">' + esc(s[0]) + '</div><div class="o">' + esc(s[1]) + '</div><div class="o"><b>Результат:</b> ' + esc(s[2]) + '</div>' + (s[3] ? '<a class="go" href="' + s[3] + '">Открыть в приложении ›</a>' : '') + '</div></div>' : '<div class="sess free"><span></span><div><div class="k">' + KINDS[k] + '</div><div class="o">Свободно: праздничная неделя</div></div></div>').join('') + '</details></li>';
+    }).join('') + '<li class="st exam"><div class="summ"><span class="dot"></span><span class="wk">!</span><span class="wt"><b>Экзамен C1</b><span class="wd">10–11 апреля 2027</span></span></div></li></ol>' +
+    '<p class="note">Официальные варианты для пробных: certyfikatpolski.pl. Каждое занятие по грамматике начинай с 5 минут «Повтора».</p>';
+  app.querySelectorAll('.chk').forEach(ch => ch.onchange = () => { if (ch.checked) S.plan[ch.dataset.k] = 1; else delete S.plan[ch.dataset.k]; save(); ch.closest('.sess').classList.toggle('dn', ch.checked); });
+  const now = app.querySelector('.st.now'); if (now) setTimeout(() => now.scrollIntoView({block: 'center'}), 50);
 }
 
 window.addEventListener('hashchange', route);
 route();
-if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => {});
+if ('serviceWorker' in navigator && location.protocol === 'https:' && !/claude|anthropic/.test(location.hostname)) navigator.serviceWorker.register('sw.js').catch(() => {});
 }

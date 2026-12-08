@@ -3,15 +3,15 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>Gramatyka C1</title>
-<meta name="claude:search" content="Мобильный тренажёр грамматики польского языка уровня C1: восемь типов экзаменационных заданий с правилами, тренировками с разбором ошибок и мини-экзаменами. Ошибки собираются в банк и возвращаются по интервальному повторению. Похоже на карточки и тесты в духе приложения для подготовки к экзамену.">
-<meta name="description" content="Тренажёр грамматики польского экзамена C1: 8 типов заданий, правила, банк ошибок с интервальным повторением.">
+<title>Polski C1</title>
+<meta name="claude:search" content="Мобильное приложение для подготовки к государственному экзамену по польскому языку уровня C1: грамматика, чтение, слушание, слова, письмо и говорение. Правила, задания с разбором, банк ошибок с интервальным повторением, пробные проверки с таймером и план подготовки на 18 недель в виде маршрута. Похоже на учебное приложение с карточками и тестами.">
+<meta name="description" content="Подготовка к экзамену по польскому C1: грамматика, чтение, слушание, слова, письмо, говорение, план на 18 недель.">
 <meta name="theme-color" content="#d4213d">
 <link rel="manifest" href="manifest.json">
 <link rel="icon" href="icon.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="icon-180.png">
 <meta name="apple-mobile-web-app-capable" content="yes">
-<meta name="apple-mobile-web-app-title" content="C1 Gramatyka">
+<meta name="apple-mobile-web-app-title" content="Polski C1">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Onest:wght@400;500;600;700&family=PT+Serif:ital,wght@0,400;0,700;1,400&display=swap" rel="stylesheet">
@@ -19,14 +19,19 @@
 </head>
 <body>
 <header class="top">
-  <a href="#home" class="brand" aria-label="На главную"><span class="mark">C1</span><span>Gramatyka</span></a>
-  <nav>
-    <a href="#review" id="navReview">Ошибки</a>
-    <a href="#progress">Прогресс</a>
-  </nav>
+  <a href="#home" class="brand" aria-label="На главную"><span class="mark">C1</span><span>Polski C1</span></a>
+  <span class="days" id="daysTop"></span>
 </header>
 <main id="app"><p class="loading">Загрузка…</p></main>
+<nav class="tabbar" aria-label="Разделы">
+  <a href="#home" data-t="home"><svg viewBox="0 0 24 24"><path d="M4 11l8-7 8 7v9h-5v-6H9v6H4z"/></svg>Сегодня</a>
+  <a href="#learn" data-t="learn"><svg viewBox="0 0 24 24"><path d="M4 5h7a2 2 0 012 2v13a2 2 0 00-2-2H4zM20 5h-5a2 2 0 00-2 2v13a2 2 0 012-2h5z"/></svg>Учить</a>
+  <a href="#review" data-t="review"><svg viewBox="0 0 24 24"><path d="M20 12a8 8 0 11-2.3-5.7M20 4v5h-5"/></svg>Повтор<span class="badge" id="revBadge" hidden></span></a>
+  <a href="#check" data-t="check"><svg viewBox="0 0 24 24"><path d="M5 12l4 4 10-10M4 20h16"/></svg>Проверка</a>
+  <a href="#plan" data-t="plan"><svg viewBox="0 0 24 24"><circle cx="6" cy="18" r="2"/><circle cx="18" cy="6" r="2"/><path d="M8 18h5a3 3 0 000-6h-2a3 3 0 010-6h5"/></svg>План</a>
+</nav>
 <script src="bank.js"></script>
+<script src="content.js"></script>
 <script src="app.js"></script>
 </body>
 </html>

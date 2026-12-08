@@ -1,5 +1,5 @@
-const CACHE = 'gramatyka-c1-v1';
-const FILES = ['./', 'index.html', 'style.css', 'app.js', 'bank.js', 'manifest.json', 'icon.svg', 'icon-180.png', 'icon-192.png', 'icon-512.png'];
+const CACHE = 'gramatyka-c1-v2';
+const FILES = ['./', 'index.html', 'style.css', 'app.js', 'bank.js', 'content.js', 'manifest.json', 'icon.svg', 'icon-180.png', 'icon-192.png', 'icon-512.png'];
 
 self.addEventListener('install', e => {
   e.waitUntil(caches.open(CACHE).then(c => c.addAll(FILES)).then(() => self.skipWaiting()));

@@ -1,4 +1,4 @@
-const CACHE = 'gramatyka-c1-v3';
+const CACHE = 'gramatyka-c1-v4';
 const FILES = ['./', 'index.html', 'style.css', 'app.js', 'bank.js', 'content.js', 'manifest.json', 'icon.svg', 'icon-180.png', 'icon-192.png', 'icon-512.png'];
 
 self.addEventListener('install', e => {

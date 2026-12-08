@@ -12,7 +12,7 @@ const CARDS = {};
 window.DECKS.forEach(d => d.cards.forEach((c, i) => { CARDS[d.key + i] = {deck: d.key, f: c[0], b: c[1], x: c[2]}; }));
 const app = document.getElementById('app');
 
-function blank(){ return {v:2, items:{}, hist:{}, tests:[], days:{}, cards:{}, read:{}, listen:{}, plan:{}, mocks:[], drafts:{}, vdir:'pl', speak:0, rate:1, log:[], notes:{}, lessons:[]}; }
+function blank(){ return {v:2, items:{}, hist:{}, tests:[], days:{}, cards:{}, read:{}, listen:{}, plan:{}, mocks:[], drafts:{}, vdir:'pl', speak:0, rate:1, log:[], notes:{}, lessons:[], rq:{}, blk:{}}; }
 function logEv(o){ o.t = Date.now(); S.log.push(o); if (S.log.length > 4000) S.log = S.log.slice(-4000); }
 let S = blank();
 try { const raw = localStorage.getItem(KEY); if (raw) S = Object.assign(blank(), JSON.parse(raw)); S.v = 2; } catch(e) {}
@@ -40,7 +40,31 @@ function every(fn){ clearInterval(ticker); ticker = setInterval(fn, 1000); fn();
 function acc(n){ const h = (S.hist[n] || []).slice(-20); return h.length ? h.reduce((s, x) => s + x, 0) / h.length : null; }
 function seen(m){ return m.items.filter(it => S.items[it.id]).length; }
 function inBank(id){ const r = S.items[id]; return r && r.b > 0; }
-function due(){ const t = today(); return Object.keys(S.items).filter(id => ITEMS[id] && S.items[id].b > 0 && S.items[id].d <= t); }
+/* Интервалы с учётом экзамена: не дальше, чем за 12 дней до него; за 14 дней — финальный прогон всего банка */
+const examDay = () => today() + daysLeft();
+const finalRun = () => daysLeft() <= 14 && daysLeft() > 0;
+function jit(d){ return Math.max(1, Math.round(d * (0.8 + Math.random() * 0.45))); }
+function nextDue(b){ const t = today(), cap = examDay() - 12; return Math.max(t + 1, Math.min(t + jit(INT[b] || 60), cap > t ? cap : t + 1)); }
+const reins = (q, i) => Math.random() < .2 ? q.length : Math.min(i + 2 + Math.floor(Math.random() * 5), q.length);
+function srsMove(r, ok, force){
+  const t = today();
+  if (!ok) { r.b = r.b >= 3 ? r.b - 2 : 1; r.d = t + 1; r.cf = 0; return 'back'; }
+  if (!(r.b > 0)) return '';
+  const ivl = INT[r.b] || 1, since = t - (r.d - ivl);
+  if (force || r.d <= t || since * 2 >= ivl) { r.b++; r.cf = 0; if (r.b > 5) { r.b = 0; r.m = 1; delete r.w; return 'done'; } r.d = nextDue(r.b); return 'up'; }
+  r.cf = (r.cf || 0) + 1; return 'confirm';
+}
+function srsNote(r, how){
+  if (!r) return '';
+  if (how === 'done') return 'Задание выучено: пять шагов пройдено.';
+  if (!(r.b > 0)) return '';
+  const dd = r.d - today(), when = dd <= 0 ? 'сегодня' : dd === 1 ? 'завтра' : 'через ' + plural(dd, 'день', 'дня', 'дней');
+  if (how === 'back') return 'Шаг ' + r.b + ' из 5, вернётся ' + when + '.';
+  if (how === 'up') return 'Шаг ' + r.b + ' из 5, следующий повтор ' + when + '.';
+  if (how === 'confirm') return 'Засчитано как подтверждение. Шаг ' + r.b + ' из 5 сохранён, повтор ' + when + '.';
+  return 'Шаг ' + r.b + ' из 5 · вернётся ' + when;
+}
+function due(){ const t = today(), fin = finalRun(); return Object.keys(S.items).filter(id => { const r = S.items[id]; return ITEMS[id] && ((r.b > 0 && r.d <= t) || (fin && r.m && !(r.b > 0) && !r.fr)); }); }
 function bankCount(n){ return Object.keys(S.items).filter(id => ITEMS[id] && (n == null || ITEMS[id].n === n) && S.items[id].b > 0).length; }
 function cardsDue(deck){ const t = today(); return Object.keys(S.cards).filter(id => CARDS[id] && (!deck || CARDS[id].deck === deck) && S.cards[id].b > 0 && S.cards[id].b < 6 && S.cards[id].d <= t); }
 function cardsNew(deck){ return Object.keys(CARDS).filter(id => CARDS[id].deck === deck && !S.cards[id]); }
@@ -69,12 +93,10 @@ function record(id, ok, mode, ans){
   (S.hist[n] = S.hist[n] || []).push(ok ? 1 : 0);
   if (S.hist[n].length > 60) S.hist[n] = S.hist[n].slice(-60);
   bump();
-  if (!ok) { r.b = 1; r.d = t + INT[1]; r.w = String(ans).slice(0, 120); }
-  else if (r.b > 0 && (mode === 'review' || r.d <= t)) {
-    r.b++;
-    if (r.b > 5) { r.b = 0; r.m = 1; delete r.w; } else r.d = t + INT[r.b];
-  }
-  S.items[id] = r; logEv({i: id, a: String(ans).slice(0, 120), ok: ok ? 1 : 0, m: mode}); save();
+  let how;
+  if (!ok) { how = srsMove(r, false); r.w = String(ans).slice(0, 120); if (r.m) r.fr = 0; }
+  else { how = srsMove(r, true, mode === 'review'); if (finalRun() && r.m && !(r.b > 0)) r.fr = 1; }
+  S.items[id] = r; record.how = how; logEv({i: id, a: String(ans).slice(0, 120), ok: ok ? 1 : 0, m: mode}); save();
 }
 function check(it, ans){
   const a = norm(ans);
@@ -90,8 +112,9 @@ let sess = null;
 const TABS = {home:'home', learn:'learn', review:'review', check:'check', plan:'plan'};
 function tabOf(h){
   if (TABS[h]) return h;
-  if (/^(m\d|read|listen|vocab|write|speak)/.test(h)) return 'learn';
+  if (/^(m\d|read|listen|vocab|write|speak|gram)/.test(h)) return 'learn';
   if (/^(mocks|progress|report)/.test(h)) return 'check';
+  if (/^block-/.test(h)) return 'plan';
   return 'home';
 }
 function route(){
@@ -102,7 +125,7 @@ function route(){
   updateBadge();
   sess = null;
   const go = {
-    home: viewHome, learn: viewLearn, review: viewReview, check: viewCheck, plan: viewPlan,
+    home: viewHome, learn: viewLearn, gram: viewGram, review: viewReview, check: viewCheck, plan: viewPlan,
     read: viewRead, listen: viewListen, vocab: viewVocab, write: () => viewWrite('rule'), 'write-tpl': () => viewWrite('tpl'), 'write-pad': () => viewWrite('pad'),
     speak: () => viewSpeak('rule'), 'speak-train': () => viewSpeak('train'), mocks: viewMocks, progress: viewProgress, report: () => viewReport(0)
   };
@@ -110,12 +133,15 @@ function route(){
   if (go[h]) go[h]();
   else if ((m = /^m([1-9])(?:-(rule|train))?$/.exec(h))) viewModule(+m[1], m[2] || 'rule');
   else if ((m = /^read-(r\d+)$/.exec(h))) viewText(m[1]);
+  else if ((m = /^block-(\d+)$/.exec(h))) viewBlock(+m[1]);
+  else if ((m = /^lesson-([1-9])$/.exec(h))) startLesson(+m[1]);
   else if ((m = /^vocab-(\w+)$/.exec(h))) viewDeck(m[1]);
   else viewHome();
+  document.getElementById('daysTop').style.visibility = app.querySelector('.hero') ? 'hidden' : '';
   window.scrollTo(0, 0);
 }
 function updateBadge(){
-  const d = due().length + cardsDue().length, el = document.getElementById('revBadge');
+  const d = due().length + cardsDue().length + rqDue().length, el = document.getElementById('revBadge');
   el.textContent = d ? d : ''; el.hidden = !d;
   document.getElementById('daysTop').textContent = plural(daysLeft(), 'день', 'дня', 'дней') + ' до экзамена';
 }
@@ -130,14 +156,112 @@ const P = s => { const [a, b, c] = s.split('-').map(Number); return new Date(a, 
 const MON = ['янв','фев','мар','апр','мая','июн','июл','авг','сен','окт','ноя','дек'];
 const fmtD = d => d.getDate() + ' ' + MON[d.getMonth()];
 const addD = (d, n) => new Date(d.getFullYear(), d.getMonth(), d.getDate() + n);
-const KINDS = ['Грамматика', 'Чтение', 'Письмо, слушание, говорение'];
 function curWeek(){ const n = new Date(); const t = new Date(n.getFullYear(), n.getMonth(), n.getDate()); let i = 0; window.PLAN.forEach((w, j) => { if (P(w.d) <= t) i = j; }); return i; }
+/* Неделя = теория с Claude (1 ч) → блок заданий (2 ч: 1,5 ч тема + 30 мин повтор) → разбор с Claude (30 мин) */
+const WEEK = [
+  {k:'diag'}, {n:8, f:['d-ksiaze','d-pryj','d-tydz','d-reka','d-oko','d-um','d-loc','d-kon','d-genpl','d-insa']}, {n:8, f:['d-pron','d-vir','d-ktory','d-kolw','d-neg']},
+  {n:1, f:['n-gen','n-ins','n-dat','n-loc','n-5plus','n-date','n-ord']}, {n:1, f:['n-col','n-agr234','n-polt','n-mo','n-oba']},
+  {n:3}, {k:'mock'}, {n:4}, {n:6, f:['i-acy','i-pass']}, {n:6, f:['i-wszy','i-ac']},
+  {n:7, f:['a-perf','a-impf','a-phase']}, {k:'mock'}, {n:7, f:['a-no','a-imper','a-fut','a-zost']}, {n:5},
+  {n:2, f:['t-dat','t-gen','t-ins','t-acc','t-loc']}, {n:2, f:['t-ngen','t-gen']}, {k:'mock'}, {k:'final'}
+];
+const STEPK = ['T', 'B', 'R'];
+const STEPN = {T: 'Теория с Claude · 1 час', B: 'Задания · 2 часа', R: 'Разбор с Claude · 30 минут'};
+function weekSteps(i){
+  const w = window.PLAN[i], W = WEEK[i] || {}, m = W.n ? modOf(W.n) : null;
+  const T = W.k === 'mock' ? {t: w.s[0] ? w.s[0][0] : 'Пробный экзамен', o: 'Официальный вариант целиком, по времени. Баллы впиши в «Мои пробные».', href: (w.s[0] && w.s[0][3]) || 'https://certyfikatpolski.pl/'}
+    : W.k === 'diag' ? {t: 'Как устроен экзамен C1', o: 'Пять частей, порог 24 из 40 в каждой. Разбери с Claude формат и восемь типов грамматики.', claude: 1}
+    : W.k === 'final' ? {t: 'Слабые места', o: 'С Claude пройдись по правилам из «Моих правил» и по ошибкам из последних отчётов.', claude: 1}
+    : {t: m.title, o: 'Разбери тему с Claude, затем в приложении: правило, диагностика и закрепление ошибок.', href: '#lesson-' + W.n, claude: 1};
+  const B = {t: W.n ? 'Блок заданий: ' + m.title : W.k === 'mock' ? 'Работа над ошибками пробного' : W.k === 'diag' ? 'Диагностика всех частей' : 'Финальный прогон', o: W.n ? '1,5 часа по теме недели и 30 минут на повтор прошлых тем.' : W.k === 'diag' ? 'Пробный по грамматике, чтение, слушание и экспресс-проверка: стартовая точка.' : W.k === 'mock' ? 'Повтор банка ошибок, баллы пробного и проверка грамматики в приложении.' : 'Банк ошибок, генеральная репетиция и экспресс-проверка.', href: '#block-' + i};
+  const Rr = {t: 'Отчёт для Claude', o: 'Скопируй отчёт недели и обсуди с Claude закономерности ошибок. Новые правила впиши в «Мои правила».', href: '#report'};
+  return {T, B, R: Rr};
+}
+function stepDone(i, k){ return !!S.plan[i + '-' + k]; }
 function nextSession(){
-  const W = window.PLAN, c = curWeek();
-  for (let i = c; i < W.length; i++) for (let k = 0; k < 3; k++) if (W[i].s[k] && !S.plan[i + '-' + k]) return [i, k];
+  const c = curWeek(), W = window.PLAN;
+  for (let i = c; i < W.length; i++) for (const k of STEPK) if (!stepDone(i, k)) return [i, k];
   return null;
 }
-function planDone(){ let n = 0, t = 0; window.PLAN.forEach((w, i) => w.s.forEach((s, k) => { if (s) { t++; if (S.plan[i + '-' + k]) n++; } })); return [n, t]; }
+function planDone(){ let n = 0; window.PLAN.forEach((w, i) => STEPK.forEach(k => { if (stepDone(i, k)) n++; })); return [n, window.PLAN.length * 3]; }
+function markStep(i, k){ if (i != null && !S.plan[i + '-' + k]) { S.plan[i + '-' + k] = 1; save(); } }
+function claudePrompt(i){
+  const w = window.PLAN[i], W = WEEK[i] || {}, m = W.n ? modOf(W.n) : null, notes = W.n && S.notes[W.n] ? S.notes[W.n].trim() : '';
+  return 'Я готовлюсь к государственному экзамену по польскому языку на уровне C1 (10 апреля 2027, порог 24 из 40 в каждой части). Неделя ' + (i + 1) + ': «' + w.t + '» — ' + w.g + '.\n' +
+    (m ? 'Тема: ' + m.title + ' (' + m.pl + '). Формат на экзамене: ' + m.fmt + '\n' : '') +
+    (notes ? 'Мои правила по этой теме, которые мы уже составили:\n' + notes + '\n' : '') +
+    '\nСделай со мной часовое занятие по-русски:\n1. Объясни правило с примерами на польском, отдельно исключения и ловушки для русскоязычных.\n2. Давай мне по одному короткому заданию в формате экзамена (8–10 штук), жди моего ответа, проверяй и объясняй ошибку.\n3. По моим ошибкам найди закономерность и сформулируй 3–5 коротких правил для моей заметки «Мои правила».';
+}
+
+/* ---- блок заданий на 2 часа ---- */
+function poolOf(i){
+  const W = WEEK[i] || {}, m = modOf(W.n);
+  const foc = W.f ? m.items.filter(it => W.f.includes(it.g)) : [];
+  return foc.length >= 8 ? foc : m.items;
+}
+function pickPool(items, k){
+  const fresh = shuffle(items.filter(it => !S.items[it.id]).map(it => it.id));
+  const w = id => { const r = S.items[id]; return (r.l ? 1 : 3) * (r.b > 0 ? 2 : 1); };
+  const rest = items.filter(it => S.items[it.id]).map(it => [it.id, Math.pow(Math.random(), 1 / w(it.id))]).sort((a, b) => b[1] - a[1]).map(x => x[0]);
+  return shuffle(fresh.slice(0, Math.ceil(k * .6)).concat(rest, fresh.slice(Math.ceil(k * .6))).slice(0, k));
+}
+function pastMods(i){ const out = []; for (let j = 0; j < i; j++) if (WEEK[j] && WEEK[j].n && !out.includes(WEEK[j].n)) out.push(WEEK[j].n); return out; }
+function reviewRound(i, back){
+  const d = due();
+  if (d.length >= 8) return startReview(d, {back, round: [i, 'rev']});
+  const mods = pastMods(i).length ? pastMods(i) : GRAM.map(m => m.n), ids = [];
+  for (let k = 0; ids.length < 15 && k < 60; k++) { const m = modOf(mods[k % mods.length]); const c = pickPool(m.items, 3).find(id => !ids.includes(id)); if (c) ids.push(c); }
+  startPractice({ids: shuffle(d.concat(ids)).slice(0, 18), title: 'Повтор прошлых тем', back, mode: 'review', round: [i, 'rev']});
+}
+function blockRounds(i){
+  const W = WEEK[i] || {}, back = '#block-' + i;
+  if (W.n) {
+    const m = modOf(W.n), pool = poolOf(i), two = W.n === 2;
+    return [
+      {id: 'warm', t: 'Разминка с разбором', sub: (two ? 8 : 12) + ' заданий по теме недели, после каждого объяснение', min: 15, run: () => startPractice({ids: pickPool(pool, two ? 8 : 12), title: 'Разминка: ' + m.title, back, round: [i, 'warm']})},
+      {id: 'train', t: 'Тренировка', sub: (two ? 10 : 15) + ' заданий по всей теме', min: 20, run: () => startPractice({ids: pickPool(m.items, two ? 10 : 15), title: 'Тренировка: ' + m.title, back, round: [i, 'train']})},
+      {id: 'mini', t: 'Мини-экзамен', sub: 'без подсказок, на время, как на экзамене', min: 15, run: () => startTest({ids: pickPool(m.items, two ? 5 : 10), title: 'Мини-экзамен: ' + m.title, back, n: W.n, limit: 450, round: [i, 'mini']})},
+      {id: 'rev', t: 'Повтор прошлых тем', sub: 'банк ошибок и задания из пройденных недель', min: 30, run: () => reviewRound(i, back)},
+      {id: 'fix', t: 'Работа над ошибками темы', sub: 'задания, где ты ошибся, и родственные на те же правила', min: 15, run: () => {
+        const bad = m.items.filter(it => S.items[it.id] && S.items[it.id].b > 0).map(it => it.id), used = new Set(bad), ids = bad.slice();
+        bad.forEach(id => { const sb = sibling(id, used); if (sb) { used.add(sb); ids.push(sb); } });
+        startPractice({ids: shuffle(ids.length >= 6 ? ids : ids.concat(pickPool(m.items, 10).filter(id => !used.has(id)))).slice(0, 14), title: 'Работа над ошибками: ' + m.title, back, round: [i, 'fix']});
+      }},
+      {id: 'final', t: 'Итоговый тест темы', sub: (two ? 8 : 15) + ' заданий без подсказок', min: 20, run: () => startTest({ids: pickPool(m.items, two ? 8 : 15), title: 'Итоговый тест: ' + m.title, back, limit: two ? 900 : 1200, round: [i, 'final']})}
+    ];
+  }
+  const full = r => () => { const ids = []; GRAM.forEach(m => ids.push(...shuffle(m.items.map(x => x.id)).slice(0, m.n === 2 ? 5 : 10))); startTest({ids, title: 'Пробный по грамматике', back, full: true, limit: 3600, round: [i, r]}); };
+  const mix = r => () => { const ids = []; GRAM.concat([modOf(9)]).forEach(m => ids.push(...shuffle(m.items.map(x => x.id)).slice(0, 2))); startTest({ids: shuffle(ids), title: 'Экспресс-проверка', back, limit: 900, round: [i, r]}); };
+  const link = (id, t, sub, min, href) => ({id, t, sub, min, href});
+  if (W.k === 'diag') return [
+    {id: 'full', t: 'Пробный по грамматике', sub: 'все 8 типов, 75 заданий, балл из 40', min: 60, run: full('full')},
+    link('read', 'Текст на время', 'чтение, 12 минут', 15, '#read'), link('listen', 'Слушание', 'новости и сопоставление', 20, '#listen'),
+    {id: 'mix', t: 'Экспресс-проверка', sub: '20 заданий всех типов', min: 15, run: mix('mix')}];
+  if (W.k === 'mock') return [
+    {id: 'rev', t: 'Повтор банка ошибок', sub: 'всё, что накопилось', min: 30, run: () => reviewRound(i, back)},
+    link('score', 'Баллы пробного', 'впиши результаты по 5 частям', 10, '#mocks'),
+    {id: 'full', t: 'Пробный по грамматике в приложении', sub: 'сравни с официальным вариантом', min: 60, run: full('full')},
+    {id: 'mix', t: 'Экспресс-проверка', sub: '20 заданий всех типов', min: 15, run: mix('mix')}];
+  return [
+    {id: 'rev', t: 'Банк ошибок', sub: 'всё, что ещё не выучено', min: 30, run: () => reviewRound(i, back)},
+    {id: 'full', t: 'Пробный по грамматике', sub: 'генеральная репетиция', min: 60, run: full('full')},
+    {id: 'mix', t: 'Экспресс-проверка', sub: '20 заданий всех типов', min: 15, run: mix('mix')},
+    link('read', 'Текст на время', 'чтение, 12 минут', 15, '#read')];
+}
+function roundDone(rd){ if (!rd) return; const [i, r] = rd; S.blk[i] = S.blk[i] || {}; S.blk[i][r] = 1; if (blockRounds(i).every(x => S.blk[i][x.id])) S.plan[i + '-B'] = 1; save(); }
+function viewBlock(i){
+  const w = window.PLAN[i]; if (!w) return viewPlan();
+  const R = blockRounds(i), dn = S.blk[i] || {}, left = R.filter(x => !dn[x.id]), tot = R.reduce((a, x) => a + x.min, 0);
+  app.innerHTML = back('#plan', 'План') + '<h1>' + esc(weekSteps(i).B.t) + '</h1><p class="sub">Неделя ' + (i + 1) + ' · около ' + (Math.round(tot / 30) / 2).toLocaleString('ru-RU') + ' ч · раундов пройдено ' + (R.length - left.length) + ' из ' + R.length + '. Порядок любой, задания каждый раз новые.</p>' +
+    '<div class="progline"><i style="width:' + ((R.length - left.length) / R.length * 100) + '%"></i></div>' +
+    '<ol class="rounds">' + R.map((x, k) => '<li class="' + (dn[x.id] ? 'dn' : '') + '">' + (x.href ? '<a class="rnd" data-r="' + x.id + '" href="' + x.href + '">' : '<button class="rnd" data-k="' + k + '">') +
+      '<span class="rn">' + (dn[x.id] ? '✓' : k + 1) + '</span><span class="rt"><b>' + esc(x.t) + '</b><span>' + esc(x.sub) + '</span></span><span class="rm">' + x.min + ' мин</span>' + (x.href ? '</a>' : '</button>') + '</li>').join('') + '</ol>' +
+    (WEEK[i] && WEEK[i].n ? '<div class="row"><button class="btn ghost wide" id="more">Ещё 10 заданий по теме</button></div>' : '') +
+    (left.length ? '' : '<div class="empty"><b>Блок пройден</b>Осталось скопировать отчёт для Claude в конце недели.</div>');
+  app.querySelectorAll('button.rnd').forEach(b => b.onclick = () => R[+b.dataset.k].run());
+  app.querySelectorAll('a.rnd').forEach(a => a.onclick = () => roundDone([i, a.dataset.r]));
+  const mo = document.getElementById('more'); if (mo) mo.onclick = () => startPractice({ids: pickPool(modOf(WEEK[i].n).items, 10), title: 'Ещё 10: ' + modOf(WEEK[i].n).title, back: '#block-' + i});
+}
 
 /* ================= Сегодня ================= */
 function partRow(name, est, note){
@@ -145,37 +269,87 @@ function partRow(name, est, note){
   const v = est.v;
   return '<div class="part"><div class="pn">' + name + '</div><div class="pv ' + (v >= 24 ? 'good' : 'bad') + '">' + v.toFixed(0) + '<small>/40</small></div>' + meterHTML(v, 40, 24) + '<div class="pnote">' + note + '</div></div>';
 }
+const MOTTO = [
+ ['Nie od razu Kraków zbudowano.', 'Не сразу Краков строился. Большое делается по шагу в день.'],
+ ['Kropla drąży skałę.', 'Капля камень точит. Десять минут каждый день сильнее трёх часов раз в неделю.'],
+ ['Cierpliwością i pracą ludzie się bogacą.', 'Терпение и труд всё перетрут.'],
+ ['Praktyka czyni mistrza.', 'Практика делает мастера.'],
+ ['Kto pyta, nie błądzi.', 'Кто спрашивает, тот не заблудится. Каждая ошибка сегодня — правило завтра.'],
+ ['Lepiej późno niż wcale.', 'Лучше поздно, чем никогда. Даже короткая сессия считается.'],
+ ['Chcieć to móc.', 'Хотеть — значит мочь.'],
+ ['Błąd to też lekcja.', 'Ошибка — это тоже урок. Разбери её и иди дальше.'],
+ ['Krok po kroku, dzień po dniu.', 'Шаг за шагом, день за днём.'],
+ ['Do odważnych świat należy.', 'Мир принадлежит смелым.'],
+ ['Ćwiczenie czyni mistrza, a powtórka utrwala.', 'Упражнение делает мастера, а повторение закрепляет.'],
+ ['Gdzie chęć, tam i sposób.', 'Где есть желание, там найдётся и способ.'],
+ ['Każdy dzień to nowa szansa.', 'Каждый день — новый шанс.'],
+ ['Nic, co cenne, nie przychodzi łatwo.', 'Ничто ценное не даётся легко.']
+];
+const DOW_RU = ['воскресенье','понедельник','вторник','среда','четверг','пятница','суббота'];
+const DOW_PL = ['niedziela','poniedziałek','wtorek','środa','czwartek','piątek','sobota'];
+const MON_RU = ['января','февраля','марта','апреля','мая','июня','июля','августа','сентября','октября','ноября','декабря'];
+const ICO = {
+  bolt:'<path d="M13 2L4 14h7l-1 8 9-12h-7z"/>', cards:'<rect x="3" y="6" width="14" height="14" rx="2"/><path d="M7 3h12a2 2 0 0 1 2 2v12"/>',
+  book:'<path d="M4 5a2 2 0 0 1 2-2h14v16H6a2 2 0 0 0-2 2z"/><path d="M4 21V5"/>', ear:'<path d="M6 9a6 6 0 1 1 12 0c0 3-3 4-3 7a3 3 0 0 1-6 0"/><path d="M9 9a3 3 0 0 1 6 0"/>',
+  pen:'<path d="M4 20l4-1 11-11-3-3L5 16z"/>', mic:'<rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/>',
+  abc:'<path d="M4 18l4-12 4 12M5.5 14h5M15 6h3a2.5 2.5 0 0 1 0 5h-3zM15 11h3.5a3 3 0 0 1 0 6H15z"/>', flame:'<path d="M12 3c1 4 6 6 6 11a6 6 0 0 1-12 0c0-3 2-4 2-6 2 1 3 3 3 3 1-3 1-5 1-8z"/>',
+  check:'<path d="M5 12l5 5 9-10"/>', cal:'<rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 3v4M16 3v4"/>'
+};
+const ico = (k, c) => '<svg class="ico' + (c ? ' ' + c : '') + '" viewBox="0 0 24 24" aria-hidden="true">' + ICO[k] + '</svg>';
+function partTile(name, ic, est, note){
+  const v = est ? est.v : null, cls = v == null ? 'none' : v >= 24 ? 'good' : 'bad';
+  return '<div class="ptile ' + cls + '"><div class="ph">' + ico(ic) + '<span>' + name + '</span></div>' +
+    (v == null ? '<div class="pv none">—</div>' : '<div class="pv">' + v.toFixed(0) + '<small>/40</small></div>') +
+    (v == null ? '<div class="pbar"><i style="width:0"></i><b></b></div>' : '<div class="pbar"><i style="width:' + Math.min(100, v / 40 * 100).toFixed(0) + '%"></i><b></b></div>') +
+    '<div class="pnote">' + note + '</div></div>';
+}
 function viewHome(){
-  const ns = nextSession(), W = window.PLAN;
+  const ns = nextSession(), W = window.PLAN, now = new Date();
+  const hr = now.getHours(), hello = hr < 5 ? 'Доброй ночи' : hr < 12 ? 'Доброе утро' : hr < 18 ? 'Добрый день' : 'Добрый вечер';
+  const dl = daysLeft(), start = P(W[0].d), total = Math.max(1, Math.ceil((EXAM - start) / 86400000));
+  const pct = Math.max(0, Math.min(100, (1 - dl / total) * 100));
+  const [pd, pt] = planDone(), st = streak(), ans = S.days[today()] || 0;
+  const m = MOTTO[Math.floor(today()) % MOTTO.length];
+  const hero = '<section class="hero">' +
+    '<div class="hdate">' + ico('cal') + '<span>' + DOW_RU[now.getDay()] + ', ' + now.getDate() + ' ' + MON_RU[now.getMonth()] + '</span><span class="pl">' + DOW_PL[now.getDay()] + '</span></div>' +
+    '<h1>' + hello + '!</h1>' +
+    '<div class="hcount"><b>' + dl + '</b><span>' + plural(dl, 'день', 'дня', 'дней').replace(/^\d+\s/, '') + '<br>до экзамена C1</span></div>' +
+    '<div class="hprog"><i style="width:' + pct.toFixed(1) + '%"></i></div>' +
+    '<div class="hchips"><span>' + ico('flame') + (st > 1 ? plural(st, 'день', 'дня', 'дней') + ' подряд' : 'серия начнётся сегодня') + '</span><span>' + ico('check') + (ans ? plural(ans, 'ответ', 'ответа', 'ответов') + ' сегодня' : 'сегодня ещё 0 ответов') + '</span></div>' +
+    '</section>';
+  const motto = '<section class="motto"><div class="mq">„' + esc(m[0].replace(/\.$/, '')) + '”</div><div class="mt">' + esc(m[1]) + '</div></section>';
   let planCard = '<div class="today"><div class="lab">План выполнен</div><h2>Удачи на экзамене!</h2></div>';
   if (ns) {
-    const [i, k] = ns, s = W[i].s[k];
-    planCard = '<div class="today"><div class="lab">' + (i === curWeek() ? 'Сегодня по плану' : 'Следующее по плану') + ' · неделя ' + (i + 1) + ' · ' + KINDS[k] + '</div>' +
-      '<h2>' + esc(s[0]) + '</h2><p>' + esc(s[1]) + '</p>' +
-      '<div class="row">' + (s[3] ? '<a class="btn light" href="' + s[3] + '"' + (/^http/.test(s[3]) ? ' target="_blank" rel="noopener">Варианты ↗' : '>Открыть') + '</a>' : '') + '<button class="btn ghostw" id="mark">Готово</button><a class="btn ghostw" href="#plan">Весь план</a></div></div>';
+    const [i, k] = ns, st = weekSteps(i)[k], ext = st.href && /^http/.test(st.href);
+    const bl = k === 'B' ? blockRounds(i) : null, bd = bl ? bl.filter(x => (S.blk[i] || {})[x.id]).length : 0;
+    planCard = '<div class="today"><div class="tlab"><span class="tw">Неделя ' + (i + 1) + '</span><span>' + esc(W[i].t) + ' · ' + STEPN[k] + '</span></div>' +
+      '<h2>' + esc(st.t) + '</h2><p>' + esc(st.o) + (bl ? ' Пройдено раундов: ' + bd + ' из ' + bl.length + '.' : '') + '</p>' +
+      '<div class="steps3">' + STEPK.map(x => '<span class="' + (stepDone(i, x) ? 'dn' : x === k ? 'cur' : '') + '">' + (stepDone(i, x) ? '✓ ' : '') + {T: 'Теория', B: 'Задания', R: 'Разбор'}[x] + '</span>').join('') + '</div>' +
+      '<div class="row">' + (st.claude ? '<button class="btn light" id="cp">Запрос для Claude</button>' : '') + (st.href ? '<a class="btn ' + (st.claude ? 'ghostw' : 'light') + '" href="' + st.href + '"' + (ext ? ' target="_blank" rel="noopener">Открыть PDF ↗' : '>' + (k === 'T' ? 'Урок в приложении' : k === 'B' ? (bd ? 'Продолжить' : 'Начать') : 'Открыть отчёт')) + '</a>' : '') + '<button class="btn ghostw" id="mark">Готово</button></div></div>';
   }
-  const dg = due().length, dc = cardsDue().length;
+  const dg = due().length + rqDue().length, dc = cardsDue().length;
   const g = gramEstimate(), mk = S.mocks[S.mocks.length - 1];
   const gEst = g.known === 8 ? {v: g.sum} : null;
-  app.innerHTML =
-    '<h1>Привет! До экзамена ' + plural(daysLeft(), 'день', 'дня', 'дней') + '</h1>' +
-    '<p class="sub">' + (S.days[today()] ? 'Сегодня уже ' + plural(S.days[today()], 'ответ', 'ответа', 'ответов') + '. ' : '') + (streak() > 1 ? 'Серия: ' + plural(streak(), 'день', 'дня', 'дней') + ' подряд.' : 'Даже 10 минут в день дают результат.') + '</p>' +
-    planCard + ([0, 5, 6].includes(new Date().getDay()) && S.reportWeek !== weekKey(0) ? reportCard() : '') +
+  const sec = (t, sub) => '<div class="shead"><h2>' + t + '</h2>' + (sub ? '<span>' + sub + '</span>' : '') + '</div>';
+  app.innerHTML = hero + motto +
+    sec('Сегодня по плану') + planCard + ([0, 5, 6].includes(now.getDay()) && S.reportWeek !== weekKey(0) ? reportCard() : '') +
     ((dg || dc) ? '<a class="cta" href="#review"><b>Повторить: ' + (dg ? plural(dg, 'ошибка', 'ошибки', 'ошибок') : '') + (dg && dc ? ' и ' : '') + (dc ? plural(dc, 'слово', 'слова', 'слов') : '') + '</b><span>Интервальное повторение. Займёт ' + Math.max(2, Math.round((dg * 30 + dc * 8) / 60)) + ' мин.</span></a>' : '') +
-    '<h2>Быстрая сессия</h2><div class="quick">' +
-    '<button class="qbtn" id="q1"><b>10 заданий</b><span>грамматика, слабые темы</span></button>' +
-    '<a class="qbtn" href="#vocab"><b>Слова</b><span>карточки C1</span></a>' +
-    '<button class="qbtn" id="q3"><b>Текст на время</b><span>чтение, 12 мин</span></button>' +
-    '<a class="qbtn" href="#listen"><b>Слушание</b><span>новости на слух</span></a></div>' +
-    '<h2>Готовность по частям</h2><p class="sub">Порог 24 из 40 в каждой части. Цель с запасом: 30+.</p><div class="parts">' +
-    partRow('Слушание', listenEstimate(), 'по заданиям «Слушания», нужно 5+ ответов') +
-    partRow('Чтение', readEstimate(), 'по текстам и «Слову в контексте», нужно 2+ результата') +
-    partRow('Грамматика', gEst, gEst ? 'прогноз по 8 типам' : 'проверено типов: ' + g.known + ' из 8') +
-    partRow('Письмо', mk && mk.w != null ? {v: mk.w} : null, 'из последнего пробного') +
-    partRow('Говорение', mk && mk.s != null ? {v: mk.s} : null, 'из последнего пробного') +
-    '</div><p class="note"><a href="#mocks">Вписать баллы пробного экзамена</a> · <a href="#progress">Подробный прогресс</a></p>';
+    sec('Быстрая сессия', '5–15 минут') + '<div class="quick">' +
+    '<button class="qbtn q-red" id="q1">' + ico('bolt') + '<b>10 заданий</b><span>грамматика, слабые темы</span></button>' +
+    '<a class="qbtn q-blue" href="#vocab">' + ico('cards') + '<b>Слова</b><span>карточки C1</span></a>' +
+    '<button class="qbtn q-green" id="q3">' + ico('book') + '<b>Текст на время</b><span>чтение, 12 мин</span></button>' +
+    '<a class="qbtn q-amber" href="#listen">' + ico('ear') + '<b>Слушание</b><span>на слух</span></a></div>' +
+    sec('Готовность по частям', 'порог 24 · цель 30+') + '<div class="ptiles">' +
+    partTile('Слушание', 'ear', listenEstimate(), 'нужно 5+ ответов') +
+    partTile('Чтение', 'book', readEstimate(), 'нужно 2+ результата') +
+    partTile('Грамматика', 'abc', gEst, gEst ? 'прогноз по 8 типам' : 'проверено ' + g.known + ' из 8 типов') +
+    partTile('Письмо', 'pen', mk && mk.w != null ? {v: mk.w} : null, 'из пробного экзамена') +
+    partTile('Говорение', 'mic', mk && mk.s != null ? {v: mk.s} : null, 'из пробного экзамена') +
+    '<a class="ptile add" href="#mocks"><b>+</b><span>Вписать баллы пробного</span></a>' +
+    '</div>';
   const mark = document.getElementById('mark');
   if (mark) mark.onclick = () => { S.plan[ns[0] + '-' + ns[1]] = 1; save(); viewHome(); };
+  const cp = document.getElementById('cp'); if (cp) cp.onclick = () => copyTxt(claudePrompt(ns[0]), cp);
   document.getElementById('q1').onclick = () => startPractice(pickWeak());
   document.getElementById('q3').onclick = () => { const t = pickText(); location.hash = '#read-' + t.id; };
 }
@@ -197,27 +371,30 @@ function pickText(){
 
 /* ================= Учить ================= */
 function viewLearn(){
-  const sec = (href, title, sub, extra) => '<a class="mod" href="' + href + '"><span><span class="t">' + title + '</span><div class="p">' + sub + '</div>' + (extra || '') + '</span><span class="arrow">›</span></a>';
+  const decks = window.DECKS.reduce((a, d) => a + d.cards.length, 0), gTot = GRAM.reduce((a, m) => a + m.items.length, 0);
+  const lq = window.LISTEN.length + 2;
+  const blk = (h, ic, cls, t, sub) => '<a class="lblk ' + cls + (S.lastPart === h ? ' last' : '') + '" href="#' + h + '" data-p="' + h + '">' + ico(ic) + '<b>' + t + '</b><span class="ls">' + sub + '</span>' + (S.lastPart === h ? '<span class="lnow">недавно</span>' : '') + '</a>';
+  app.innerHTML = '<h1>Учить</h1><p class="sub">Выбери часть экзамена. Внутри сначала правило, потом задания с разбором.</p><div class="lgrid">' +
+    blk('gram', 'abc', 'q-red', 'Грамматика', '8 типов · ' + gTot + ' заданий') +
+    blk('read', 'book', 'q-green', 'Чтение', window.TEXTS.length + ' текстов и слово в контексте') +
+    blk('listen', 'ear', 'q-amber', 'Слушание', plural(lq, 'запись', 'записи', 'записей') + ': новости, интервью, ответы') +
+    blk('write', 'pen', 'q-blue', 'Письмо', 'эссе, короткие тексты, черновик') +
+    blk('speak', 'mic', 'q-violet', 'Говорение', 'два монолога с таймером') +
+    blk('vocab', 'cards', 'q-teal', 'Слова', plural(decks, 'карточка', 'карточки', 'карточек') + ' C1') +
+    '</div>';
+  app.querySelectorAll('.lblk').forEach(a => a.addEventListener('click', () => { S.lastPart = a.dataset.p; save(); }));
+}
+function viewGram(){
   const gm = m => { const a = acc(m.n); return '<a class="mod" href="#m' + m.n + '"><span class="n">' + m.n + '</span><span><span class="t">' + esc(m.title) + '</span><div class="p">' + esc(m.pl) + ' · ' + seen(m) + '/' + m.items.length + '</div><div class="mini"><i style="width:' + (a == null ? 0 : a * 100) + '%"></i><b></b></div></span><span class="pct ' + (a == null ? '' : a >= .6 ? 'good' : 'bad') + '">' + (a == null ? '—' : pct(a)) + '</span></a>'; };
-  const decks = window.DECKS.reduce((s, d) => s + d.cards.length, 0);
-  app.innerHTML =
-    '<h1>Учить</h1><p class="sub">Все части экзамена. В каждой теме сначала правило, потом задания с разбором.</p>' +
-    '<h2>Грамматика · 8 типов заданий</h2><div class="mods">' + GRAM.map(gm).join('') + '</div>' +
-    '<h2>Чтение</h2><div class="mods">' +
-    sec('#read', 'Тексты в формате экзамена', window.TEXTS.length + ' текстов · TAK/NIE/BI, выбор, вставка, сопоставление · скорость чтения') +
-    gm(LEX).replace('<span class="n">9</span>', '<span class="n">5</span>') + '</div>' +
-    '<h2>Слова</h2><div class="mods">' + sec('#vocab', 'Карточки C1', decks + ' карточек: управление, коллокации, связки, ложные друзья', '<div class="p">выучено ' + cardsLearned() + '</div>') + '</div>' +
-    '<h2>Слушание, письмо, говорение</h2><div class="mods">' +
-    sec('#listen', 'Слушание', 'новости и репортажи, озвучивает телефон') +
-    sec('#write', 'Письмо', 'критерии, структура эссе, шаблоны, черновик с таймером') +
-    sec('#speak', 'Говорение', 'формат, фразы, тренировка с таймером и записью') + '</div>';
+  app.innerHTML = back('#learn', 'Учить') + '<h1>Грамматика</h1><p class="sub">8 типов заданий, как на экзамене. 60 минут, 40 баллов, порог 24.</p><div class="mods">' + GRAM.map(gm).join('') + '</div>' +
+    '<div class="row"><a class="btn ghost wide" href="#check">Пробный по всей грамматике</a></div>';
 }
 
 /* ================= модуль заданий ================= */
 function viewModule(n, tab){
   const m = modOf(n), a = acc(n), isLex = n === 9;
-  app.innerHTML = back(isLex ? '#read' : '#learn', isLex ? 'Чтение' : 'Учить') +
-    '<h1>' + (isLex ? '' : n + '. ') + esc(m.title) + '</h1><p class="sub">' + esc(m.pl) + (a != null ? ' · точность ' + pct(a) : '') + '</p>' +
+  app.innerHTML = back(isLex ? '#read' : '#gram', isLex ? 'Чтение' : 'Грамматика') +
+    '<h1>' + (isLex ? '' : n + '. ') + esc(m.title) + '</h1><p class="sub">' + esc(m.pl) + '</p>' +
     (isLex ? '' : '<button class="lessonbtn" id="lesson"><b>Занятие по теме</b><span>теория → диагностика → разбор → закрепление → тест</span></button>') +
     '<div class="tabs"><button data-t="rule" class="' + (tab === 'rule' ? 'on' : '') + '">Правило</button><button data-t="train" class="' + (tab === 'train' ? 'on' : '') + '">Задания</button></div><div id="tab"></div>';
   app.querySelectorAll('.tabs button').forEach(b => b.onclick = () => { history.replaceState(null, '', '#m' + n + '-' + b.dataset.t); route(); });
@@ -245,18 +422,20 @@ function viewModule(n, tab){
 }
 function pickFrom(m, k){
   const fresh = shuffle(m.items.filter(it => !S.items[it.id]).map(it => it.id));
-  const rest = m.items.filter(it => S.items[it.id]).map(it => it.id).sort((x, y) => (S.items[x].l - S.items[y].l) || (S.items[x].t - S.items[y].t));
-  return fresh.concat(rest).slice(0, k);
+  const w = id => { const r = S.items[id]; return (r.l ? 1 : 3) * (r.b > 0 ? 2 : 1); };
+  const rest = m.items.filter(it => S.items[it.id]).map(it => [it.id, Math.pow(Math.random(), 1 / w(it.id))]).sort((a, b) => b[1] - a[1]).map(x => x[0]);
+  const out = fresh.slice(0, Math.ceil(k * .7)).concat(rest.slice(0, k)); fresh.slice(Math.ceil(k * .7)).forEach(id => out.push(id));
+  return shuffle(out.slice(0, k));
 }
 
 /* ================= сессия заданий ================= */
 function startPractice(o){
   if (!o.ids.length) return;
-  sess = {kind:'practice', mode: o.mode || 'practice', title: o.title, back: o.back || '#home', q: o.ids.map(id => ({id, re:false})), i:0, right:0, total:o.ids.length, log:[], lessonN: o.lessonN};
+  sess = {kind:'practice', mode: o.mode || 'practice', title: o.title, back: o.back || '#home', q: o.ids.map(id => ({id, re:false})), i:0, right:0, total:o.ids.length, log:[], lessonN: o.lessonN, round: o.round};
   showItem();
 }
 function startTest(o){
-  sess = {kind:'test', mode:'test', title:o.title, back:o.back, n:o.n, full:o.full, limit:o.limit, lesson:o.lesson, q:o.ids.map(id => ({id})), i:0, ans:[], start:Date.now()};
+  sess = {kind:'test', mode:'test', title:o.title, back:o.back, n:o.n, full:o.full, limit:o.limit, lesson:o.lesson, round:o.round, q:o.ids.map(id => ({id})), i:0, ans:[], start:Date.now()};
   /* Задание 5, как на экзамене: общий банк выражений, каждое один раз, 2 лишних */
   const c5 = o.ids.filter(id => ITEMS[id].n === 5);
   if (c5.length >= 2) {
@@ -269,7 +448,7 @@ function startTest(o){
 function showItem(){
   const s = sess, cur = s.q[s.i], it = ITEMS[cur.id], m = modOf(it.n);
   const pos = s.i + 1, tot = s.q.length;
-  let body = (s.lesson ? '<div class="steptag">Шаг 2. Диагностика: без подсказок, как на экзамене</div>' : s.lessonN ? '<div class="steptag">Шаг 4. Закрепление: задания на твои ошибки</div>' : '') + '<div class="tag">' + (it.n === 9 ? 'Чтение 5' : it.n) + '. ' + esc(m.pl) + (cur.re ? ' · ещё раз, чтобы закрепить' : '') + (s.mode === 'review' ? ' · повтор' : '') + '</div>';
+  let body = (s.lesson ? '<div class="steptag">Шаг 2. Диагностика: без подсказок, как на экзамене</div>' : s.lessonN ? '<div class="steptag">Шаг 4. Закрепление: задания на твои ошибки</div>' : '') + '<div class="tag">' + (it.n === 9 ? 'Чтение 5' : it.n) + '. ' + esc(m.pl) + (cur.re ? ' · ещё раз, чтобы закрепить' : '') + (cur.for ? ' · родственное задание к ошибке' : s.mode === 'review' && S.items[it.id] && S.items[it.id].b > 0 ? ' · шаг ' + S.items[it.id].b + ' из 5' : s.mode === 'review' && S.items[it.id] && S.items[it.id].m ? ' · финальный прогон' : '') + '</div>';
   if (it.src) body += '<div class="src">' + esc(it.src) + '</div><div class="word">' + esc(it.w) + '</div>';
   body += '<div class="q">' + gapQ(it.q) + '</div>';
   if (s.bank5 && it.n === 5) {
@@ -311,18 +490,28 @@ function showItem(){
 }
 function answer(it, cur, ans){
   const s = sess, res = check(it, ans), ok = res.r === 'ok' || res.r === 'soft';
-  if (!cur.re) { record(it.id, ok, s.mode, ans); s.log.push({id: it.id, ok, ans}); if (ok) s.right++; }
-  if (!ok && !cur.re) s.q.splice(Math.min(s.i + 3, s.q.length), 0, {id: it.id, re: true});
+  let step = '';
+  if (!cur.re) {
+    const pb = S.items[it.id] && S.items[it.id].b, snap = x => x ? {b: x.b, d: x.d, cf: x.cf, w: x.w} : null;
+    s.snap = {prev: snap(S.items[it.id]), forId: cur.for, prevFor: cur.for ? snap(S.items[cur.for]) : null};
+    record(it.id, ok, cur.for ? 'practice' : s.mode, ans); s.log.push({id: it.id, ok, ans}); if (ok) s.right++;
+    if (cur.for) {
+      const r = S.items[cur.for], how = srsMove(r, ok, true); save();
+      step = ok ? 'Родственное задание решено, значит правило понято. Исходная ошибка: ' + srsNote(r, how).toLowerCase() : 'Правило ещё не закрепилось. Исходная ошибка: ' + srsNote(r, how).toLowerCase();
+    } else if (pb > 0 || !ok) step = srsNote(S.items[it.id], record.how);
+  }
+  if (!ok && !cur.re) s.q.splice(reins(s.q, s.i + 1), 0, {id: it.id, re: true});
   lockInputs(it, ans, ok);
   const right = rd(it), fb = document.getElementById('fb');
   let html;
-  if (res.r === 'ok') html = '<div class="fb ok"><h3>Верно</h3><p>' + esc(it.e) + '</p></div>';
-  else if (res.r === 'soft') html = '<div class="fb warn"><h3>Засчитано с оговоркой</h3><p>' + esc(res.note) + '</p><p>Лучший ответ: <span class="right">' + esc(right) + '</span></p><p>' + esc(it.e) + '</p></div>';
+  const stp = step ? '<p class="note">' + esc(step) + '</p>' : '';
+  if (res.r === 'ok') html = '<div class="fb ok"><h3>Верно</h3><p>' + esc(it.e) + '</p>' + stp + '</div>';
+  else if (res.r === 'soft') html = '<div class="fb warn"><h3>Засчитано с оговоркой</h3><p>' + esc(res.note) + '</p><p>Лучший ответ: <span class="right">' + esc(right) + '</span></p><p>' + esc(it.e) + '</p>' + stp + '</div>';
   else html = '<div class="fb no"><h3>' + (res.r === 'diac' ? 'Ошибка в польских буквах' : 'Неверно') + '</h3>' +
     '<p><span class="yours">' + esc(ans) + '</span></p><p>Правильно: <span class="right">' + esc(right) + '</span></p>' +
     (it.a.length > 1 ? '<p class="note">Тоже верно: ' + it.a.slice(1).map(esc).join('; ') + '</p>' : '') +
     (res.r === 'diac' ? '<p>На экзамене за это снимают балл: ą, ę, ó, ł и др. — часть слова.</p>' : '') +
-    '<p>' + esc(it.e) + '</p>' + (S.notes[it.n] ? '<details class="mn2"><summary>Мои правила</summary><p>' + esc(S.notes[it.n]).replace(/\n/g, '<br>') + '</p></details>' : '') + (cur.re ? '' : '<p class="note">Добавлено в банк ошибок, вернётся завтра. В этой тренировке повторится через пару заданий.</p>') + '</div>';
+    '<p>' + esc(it.e) + '</p>' + (S.notes[it.n] ? '<details class="mn2"><summary>Мои правила</summary><p>' + esc(S.notes[it.n]).replace(/\n/g, '<br>') + '</p></details>' : '') + (cur.re ? '' : '<p class="note">В банке ошибок. ' + esc(step) + ' В этой тренировке повторится через пару заданий.</p>') + '</div>';
   fb.innerHTML = html + (it.src ? '' : '<p class="q full">' + fillQ(it.q, right) + '</p>');
   const act = document.getElementById('act');
   act.innerHTML = (!ok && it.n === 2 && !cur.re ? '<button class="btn ghost" id="mine">Мой вариант тоже верен</button>' : '') + '<button class="btn" id="next">Дальше</button>';
@@ -332,9 +521,12 @@ function answer(it, cur, ans){
   if (mine) mine.onclick = () => { overrule(it.id, s); mine.remove(); fb.insertAdjacentHTML('afterbegin', '<p class="note">Засчитано. Сверь с образцом: смысл и падежи должны совпадать.</p>'); };
 }
 function overrule(id, s){
-  const r = S.items[id], h = S.hist[ITEMS[id].n];
+  const r = S.items[id], h = S.hist[ITEMS[id].n], sn = s.snap || {};
   h[h.length - 1] = 1; r.c++; r.l = 1;
-  if (r.b === 1 && !r.m) { r.b = 0; delete r.w; }
+  const restore = (x, p) => { x.b = p.b; x.d = p.d; x.cf = p.cf; if (p.w == null) delete x.w; else x.w = p.w; };
+  if (!sn.prev || !(sn.prev.b > 0)) { if (!r.m || !sn.prev) { r.b = 0; delete r.w; } else restore(r, sn.prev); }
+  else { restore(r, sn.prev); srsMove(r, true, s.mode === 'review'); }
+  if (sn.forId && sn.prevFor) { const o = S.items[sn.forId]; restore(o, sn.prevFor); srsMove(o, true, true); }
   for (let k = S.log.length - 1; k >= 0; k--) if (S.log[k].i === id) { S.log[k].ok = 1; S.log[k].self = 1; break; }
   save(); s.right++; s.log[s.log.length - 1].ok = true;
   const j = s.q.findIndex((x, k) => k > s.i && x.id === id && x.re); if (j > -1) s.q.splice(j, 1);
@@ -345,10 +537,11 @@ function lockInputs(it, ans, ok){
   app.querySelectorAll('.opt').forEach(b => { b.disabled = true; const v = it.o[+b.dataset.i]; if (norm(v) === norm(it.a[0])) b.classList.add('right'); else if (v === ans) b.classList.add('wrong'); });
 }
 function next(){ sess.i++; if (sess.i < sess.q.length) return showItem(); finishPractice(); }
-document.addEventListener('keydown', e => { if (e.key === 'Enter' && sess && document.getElementById('next') && document.activeElement?.id !== 'next') { e.preventDefault(); next(); } });
+document.addEventListener('keydown', e => { if (e.key === 'Enter' && sess && sess.kind !== 'rq' && document.getElementById('next') && document.activeElement?.id !== 'next') { e.preventDefault(); next(); } });
 function finishPractice(){
   const s = sess, wrong = s.log.filter(x => !x.ok);
   if (s.lessonN) return lessonDone(s);
+  roundDone(s.round);
   app.innerHTML = '<h1>' + s.right + ' из ' + s.total + '</h1><p class="sub">' + esc(s.title) + ' · ' + (s.total ? pct(s.right / s.total) : '0%') + ' с первой попытки</p>' +
     meterHTML(s.right, s.total || 1, (s.total || 1) * 0.6) +
     (wrong.length ? '<h2>Что разобрать</h2><ul class="res">' + wrong.map(x => { const it = ITEMS[x.id]; return '<li><div class="q">' + fillQ(it.q, rd(it)) + '</div><div class="note">Твой ответ: <span class="bad">' + esc(x.ans) + '</span> · ' + esc(it.e) + '</div></li>'; }).join('') + '</ul><p class="note">Эти задания вернутся завтра в «Повторе».</p>' : '<p>Без единой ошибки.</p>') +
@@ -368,6 +561,7 @@ function finishTest(){
       '<span class="q">' + fillQ(it.q, rd(it)) + '</span>' + (ok ? '' : '<div class="note">Твой ответ: <span class="bad">' + esc(ans) + '</span>' + (res.r === 'diac' ? ' (польские буквы)' : '') + ' · ' + esc(it.e) + (it.n === 2 && ans ? '<br><button class="link ovr" data-k="' + k + '">Мой вариант тоже верен</button>' : '') + '</div>') + '</li>';
   });
   if (s.lesson) return lessonReview(s);
+  roundDone(s.round);
   if (s.n) { S.tests.push({n: s.n, score, sec, at: Date.now()}); if (S.tests.length > 300) S.tests = S.tests.slice(-300); save(); }
   if (s.full) { S.tests.push({n: 'full', score, max, sec, at: Date.now(), by}); save(); }
   const scale = s.full ? 40 : 5, sc = s.full ? score : score, thr = scale * 0.6;
@@ -406,7 +600,7 @@ function viewRead(){
       const last = (S.read[t.id] || []).slice(-1)[0];
       return '<a class="mod" href="#read-' + t.id + '"><span><span class="t">' + esc(t.title) + '</span><div class="p">' + esc(RT[t.type].name) + ' · ' + esc(t.topic) + '</div></span><span class="pct ' + (last ? (last.score / last.max >= .6 ? 'good' : 'bad') : '') + '">' + (last ? last.score + '/' + last.max : '›') + '</span></a>';
     }).join('') +
-    '<a class="mod" href="#m9"><span><span class="t">Слово в контексте</span><div class="p">задание 5 · коллокации · ' + LEX.items.length + ' заданий</div></span><span class="arrow">›</span></a></div>' +
+    '<h2>Слово в контексте</h2><a class="mod" href="#m9"><span><span class="t">Слово в контексте</span><div class="p">чтение, задание 5 · коллокации · ' + LEX.items.length + ' заданий</div></span><span class="arrow">›</span></a></div>' +
     '<h2>Как решать каждый тип</h2>' + Object.values(RT).filter(r => r.name !== 'Слово в контексте').map(r => '<details class="det"><summary>' + esc(r.name) + '</summary><p>' + r.tip + '</p></details>').join('');
 }
 const words = s => s.trim().split(/\s+/).length;
@@ -469,6 +663,7 @@ function taskPhase(t, st, wpm){
     app.querySelectorAll('.rq').forEach(r => {
       const i = +r.dataset.i, q = t.qs[i], right = String(q.a), mine = ans[i];
       const ok = mine === right; if (ok) score++;
+      if (!ok || (S.rq[t.id + '.' + i] && S.rq[t.id + '.' + i].b > 0)) rqRecord(t.id + '.' + i, ok, mine);
       r.dataset.done = 1;
       r.querySelectorAll('button').forEach(b => { b.disabled = true; if (b.dataset.v === right) b.classList.add('right'); else if (b.dataset.v === mine) b.classList.add('wrong'); });
       r.querySelector('.rfb').innerHTML = '<p class="' + (ok ? 'good' : 'bad') + '"><b>' + (ok ? 'Верно' : 'Неверно') + '.</b> <span class="note">' + esc(q.e) + '</span></p>';
@@ -528,7 +723,7 @@ function viewListen(){
     r.dataset.done = 1;
     r.querySelectorAll('button[data-v]').forEach(y => { y.disabled = true; if (y.dataset.v === right) y.classList.add('right'); else if (y === b) y.classList.add('wrong'); });
     r.querySelector('.rfb').innerHTML = '<p class="' + (ok ? 'good' : 'bad') + '"><b>' + (ok ? 'Верно' : 'Неверно') + '.</b> <span class="note">' + esc(q.e) + '</span></p>';
-    const key = qi != null ? id + '.' + qi : id;
+    const key = qi != null ? id + '.' + qi : id; rqRecord(key, ok, b.dataset.v);
     (S.listen[key] = S.listen[key] || []).push(ok ? 1 : 0); logEv({l: key, ok: ok ? 1 : 0}); bump(); save();
   }));
 }
@@ -550,7 +745,7 @@ function bindListenExtra(){
     r.dataset.done = 1;
     r.querySelectorAll('button[data-m]').forEach(y => { y.disabled = true; if (+y.dataset.m === right) y.classList.add('right'); else if (y === b) y.classList.add('wrong'); });
     r.querySelector('.rfb').innerHTML = '<p class="' + (ok ? 'good' : 'bad') + '"><b>' + (ok ? 'Верно' : 'Неверно: ' + (right + 1)) + '.</b> <span class="note">' + esc(M.e[k]) + '</span></p>';
-    const key = M.id + '.' + k; (S.listen[key] = S.listen[key] || []).push(ok ? 1 : 0); logEv({l: key, ok: ok ? 1 : 0}); bump(); save();
+    const key = M.id + '.' + k; rqRecord(key, ok, b.dataset.m); (S.listen[key] = S.listen[key] || []).push(ok ? 1 : 0); logEv({l: key, ok: ok ? 1 : 0}); bump(); save();
   }));
   app.querySelectorAll('.ls').forEach(r => {
     const inp = r.querySelector('input'), btn = r.querySelector('button');
@@ -560,7 +755,7 @@ function bindListenExtra(){
       const ok = q.a.some(x => norm(x) === a), diac = !ok && q.a.some(x => fold(x) === fold(a));
       r.dataset.done = 1; inp.readOnly = true; btn.disabled = true; inp.style.borderColor = ok ? 'var(--ok)' : 'var(--red)';
       r.querySelector('.rfb').innerHTML = '<p class="' + (ok ? 'good' : 'bad') + '"><b>' + (ok ? 'Верно' : diac ? 'Польские буквы' : 'Неверно') + '.</b> ' + (ok ? '' : 'Ожидалось: <b>' + esc(q.a[0]) + '</b>. ') + '<span class="note">' + esc(q.e) + '</span></p>';
-      const key = X.id + '.' + r.dataset.i; (S.listen[key] = S.listen[key] || []).push(ok ? 1 : 0); logEv({l: key, ok: ok ? 1 : 0}); bump(); save();
+      const key = X.id + '.' + r.dataset.i; rqRecord(key, ok, inp.value); (S.listen[key] = S.listen[key] || []).push(ok ? 1 : 0); logEv({l: key, ok: ok ? 1 : 0}); bump(); save();
     };
     btn.onclick = go; inp.addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); go(); } });
   });
@@ -583,13 +778,13 @@ function viewVocab(){
       const n = cardsNew(d.key).length, du = cardsDue(d.key).length, l = cardsLearned(d.key);
       return '<a class="mod" href="#vocab-' + d.key + '"><span><span class="t">' + esc(d.name) + '</span><div class="p">' + esc(d.note) + '</div><div class="p">' + d.cards.length + ' карточек · новых ' + n + ' · выучено ' + l + '</div></span><span class="pct ' + (du ? 'bad' : '') + '">' + (du ? du : '›') + '</span></a>';
     }).join('') + '</div>' +
-    '<h2>Сторона карточки</h2><div class="seg wide" id="dir"><button data-v="pl" class="' + (S.vdir !== 'ru' ? 'sel' : '') + '">Польский → русский</button><button data-v="ru" class="' + (S.vdir === 'ru' ? 'sel' : '') + '">Русский → польский</button></div>' +
+    '<h2>Сторона карточки</h2><div class="seg wide" id="dir"><button data-v="pl" class="' + (S.vdir === 'pl' || !S.vdir ? 'sel' : '') + '">Польский → русский</button><button data-v="ru" class="' + (S.vdir === 'ru' ? 'sel' : '') + '">Русский → польский</button><button data-v="mix" class="' + (S.vdir === 'mix' ? 'sel' : '') + '">Вперемешку</button></div>' +
     '<p class="note">Русский → польский труднее, но именно так слова нужны в письме и говорении.</p>';
   app.querySelectorAll('#dir button').forEach(b => b.onclick = () => { S.vdir = b.dataset.v; save(); viewVocab(); });
 }
 function viewDeck(key){
   const d = window.DECKS.find(x => x.key === key); if (!d) return viewVocab();
-  const ids = shuffle(cardsDue(key)).concat(shuffle(cardsNew(key)).slice(0, 10));
+  const ids = shuffle(cardsDue(key).concat(shuffle(cardsNew(key)).slice(0, 10)));
   if (!ids.length) {
     app.innerHTML = back('#vocab', 'Слова') + '<h1>' + esc(d.name) + '</h1><div class="empty"><b>На сегодня всё</b>Новые карточки закончились, а повтор ещё не наступил.</div>' +
       '<h2>Все карточки</h2><ul class="res">' + d.cards.map(c => '<li><b>' + esc(c[0]) + '</b> — ' + esc(c[1]) + '<div class="note">' + esc(c[2]) + '</div></li>').join('') + '</ul>';
@@ -602,7 +797,9 @@ function startCards(ids, title, backH){
   showCard();
 }
 function showCard(){
-  const s = sess, x = s.q[s.i], c = CARDS[x.id], ru = S.vdir === 'ru';
+  const s = sess, x = s.q[s.i], c = CARDS[x.id];
+  if (S.vdir === 'mix' && x.dir == null) x.dir = Math.random() < .5;
+  const ru = S.vdir === 'mix' ? x.dir : S.vdir === 'ru';
   const front = ru ? c.b : c.f, backTxt = ru ? c.f : c.b;
   app.innerHTML = '<div class="bar"><a href="' + s.back + '">✕</a><div class="track"><i style="width:' + (s.i / s.q.length * 100) + '%"></i></div><span>' + (s.i + 1) + '/' + s.q.length + '</span></div>' +
     '<div class="flash" id="fl"><div class="tag">' + esc(window.DECKS.find(d => d.key === c.deck).name) + (S.cards[x.id] ? '' : ' · новая') + '</div><div class="ff">' + esc(front) + '</div><div class="fb2" hidden><div class="fbk">' + esc(backTxt) + '</div><div class="fx">' + esc(c.x) + '</div></div></div>' +
@@ -618,11 +815,11 @@ function rateCard(x, ok){
   const s = sess, t = today(), r = S.cards[x.id] || {b:0, d:0, n:0, c:0};
   if (!x.re) {
     r.n++; if (ok) r.c++; r.t = Date.now();
-    if (!ok) { r.b = 1; r.d = t + 1; }
-    else { r.b = Math.max(1, r.b) + 1; r.d = t + (INT[r.b] || 60); }
+    if (!ok) { r.b = r.b >= 3 && r.b < 6 ? r.b - 2 : 1; r.d = t + 1; }
+    else { r.b = Math.max(1, r.b) + 1; r.d = nextDue(Math.min(r.b, 6)); }
     S.cards[x.id] = r; logEv({c: x.id, ok: ok ? 1 : 0}); bump(); save(); if (ok) s.right++;
   }
-  if (!ok && !x.re) s.q.splice(Math.min(s.i + 4, s.q.length), 0, {id: x.id, re: true});
+  if (!ok && !x.re) s.q.splice(reins(s.q, s.i + 1), 0, {id: x.id, re: true, dir: x.dir});
   s.i++;
   if (s.i < s.q.length) return showCard();
   app.innerHTML = '<h1>' + s.right + ' из ' + s.total + '</h1><p class="sub">' + esc(s.title) + '</p>' + meterHTML(s.right, s.total, s.total * .6) +
@@ -720,19 +917,103 @@ function speakTask(k){
 }
 
 /* ================= Повтор ================= */
+/* ---- ошибки чтения и слушания в повторе ---- */
+function rqRecord(key, ok, ans){
+  const r = S.rq[key] || {b:0, d:0, n:0, c:0};
+  r.n++; if (ok) r.c++;
+  if (!ok) { srsMove(r, false); r.w = String(ans || '').slice(0, 80); }
+  else if (r.b > 0) srsMove(r, true, true);
+  S.rq[key] = r; return r;
+}
+function rqDue(){ const t = today(); return Object.keys(S.rq).filter(k => S.rq[k].b > 0 && S.rq[k].d <= t && rqData(k)); }
+function rqData(key){
+  const [id, qi] = key.split('.'), T = window.TEXTS.find(t => t.id === id);
+  if (T) {
+    const q = T.qs[+qi]; if (!q) return null;
+    const L = 'ABCDEFG';
+    let opts;
+    if (T.type === 'mc') opts = q.o.map((o, j) => ({v: String(j), l: 'abc'[j] + ') ' + o}));
+    else if (T.type === 'tnb') opts = [['TAK','TAK'],['NIE','NIE'],['BI','Brak informacji']].map(x => ({v: x[0], l: x[1]}));
+    else if (T.type === 'match') opts = T.parts.map(p => ({v: p.k, l: p.k + '. ' + p.who}));
+    else opts = T.frags.map((f, j) => ({v: String(j), l: L[j] + '. ' + f}));
+    return {src: 'Чтение · ' + T.title, q: T.type === 'gap' ? 'Какой фрагмент подходит в пропуск ' + (+qi + 1) + '?' : q.q, opts, right: String(q.a), e: q.e, ctx: textHTML(T)};
+  }
+  const M = window.LISTEN_MATCH, X = window.LISTEN_SHORT;
+  if (id === M.id) { const sp = M.speakers.find(p => p.k === qi); return sp && {src: 'Слушание · ' + M.title, q: 'Что подходит к словам: Osoba ' + qi + '?', opts: M.opts.map((o, j) => ({v: String(j), l: (j + 1) + '. ' + o})), right: String(M.key[qi]), e: M.e[qi], play: sp.text}; }
+  if (id === X.id) { const q = X.qs[+qi]; return q && {src: 'Слушание · ' + X.title, q: q.q, typed: q.a, right: q.a[0], e: q.e, play: X.text}; }
+  const x = window.LISTEN.find(y => y.id === id); if (!x) return null;
+  if (qi != null) { const q = x.tf[+qi]; return q && {src: 'Слушание · ' + x.title, q: q.q, opts: [{v:'TAK', l:'TAK'}, {v:'NIE', l:'NIE'}], right: q.a, e: q.e, play: x.text}; }
+  return {src: 'Слушание · новости', q: x.q, opts: x.o.map((o, j) => ({v: String(j), l: 'abc'[j] + ') ' + o})), right: String(x.a), e: x.e, play: x.text};
+}
+function startRQ(keys){ sess = {kind:'rq', q: shuffle(keys).slice(0, 20), i:0, right:0}; showRQ(); }
+function showRQ(){
+  const s = sess, key = s.q[s.i], D = rqData(key), r = S.rq[key];
+  app.innerHTML = '<div class="bar"><a href="#review">✕</a><div class="track"><i style="width:' + (s.i / s.q.length * 100) + '%"></i></div><span>' + (s.i + 1) + '/' + s.q.length + '</span></div>' +
+    '<div class="card"><div class="tag">' + esc(D.src) + ' · шаг ' + r.b + ' из 5</div>' +
+    (D.play ? '<div class="row"><button class="btn small" id="pl">▶ Слушать</button><button class="link" id="tx">Показать текст</button></div><p class="ltext" id="ltx" hidden>' + esc(D.play) + '</p>' : '<details class="rqtext"><summary>Текст</summary><article class="text">' + D.ctx + '</article></details>') +
+    '<p class="q">' + esc(D.q) + '</p>' +
+    (D.typed ? '<input class="ans" id="ti" autocomplete="off" autocapitalize="off" spellcheck="false"><div class="actions"><button class="btn red wide" id="ok">Проверить</button></div>'
+      : '<div class="opts">' + D.opts.map(o => '<button class="opt" data-v="' + esc(o.v) + '">' + esc(o.l) + '</button>').join('') + '</div>') +
+    '<div id="fb"></div></div><div class="actions" id="act"></div>';
+  const pl = document.getElementById('pl'); if (pl) pl.onclick = () => speak(D.play, () => {});
+  const tx = document.getElementById('tx'); if (tx) tx.onclick = () => { const p = document.getElementById('ltx'); p.hidden = !p.hidden; };
+  const done = (ok, ans) => {
+    const how = r.b; const rr = rqRecord(key, ok, ans); if (ok) s.right++;
+    logEv({l: key, ok: ok ? 1 : 0, m: 'review'}); bump(); save();
+    const how2 = !ok ? 'back' : rr.b > 0 ? 'up' : 'done';
+    document.getElementById('fb').innerHTML = '<div class="fb ' + (ok ? 'ok' : 'no') + '"><h3>' + (ok ? 'Верно' : 'Неверно') + '</h3>' + (ok ? '' : '<p>Правильно: <span class="right">' + esc(D.typed ? D.right : D.opts.find(o => o.v === D.right).l) + '</span></p>') + '<p>' + esc(D.e) + '</p><p class="note">' + esc(srsNote(rr, how2)) + '</p></div>';
+    document.getElementById('act').innerHTML = '<button class="btn" id="next">Дальше</button>';
+    const nb = document.getElementById('next'); nb.focus({preventScroll: true}); nb.onclick = () => { s.i++; if (s.i < s.q.length) showRQ(); else { app.innerHTML = '<h1>' + s.right + ' из ' + s.q.length + '</h1><p class="sub">Повтор: чтение и слушание</p>' + meterHTML(s.right, s.q.length, s.q.length * .6) + '<div class="row"><a class="btn wide" href="#review">Готово</a></div>'; } };
+  };
+  app.querySelectorAll('.opt').forEach(b => b.onclick = () => {
+    if (b.disabled) return; const ok = b.dataset.v === D.right;
+    app.querySelectorAll('.opt').forEach(y => { y.disabled = true; if (y.dataset.v === D.right) y.classList.add('right'); else if (y === b) y.classList.add('wrong'); });
+    done(ok, b.textContent);
+  });
+  const ti = document.getElementById('ti');
+  if (ti) { const go = () => { if (!ti.value.trim() || ti.readOnly) return; ti.readOnly = true; document.getElementById('ok').disabled = true; const a = norm(ti.value); done(D.typed.some(x => norm(x) === a), ti.value); };
+    document.getElementById('ok').onclick = go; ti.addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); go(); } }); ti.focus(); }
+}
+function sibling(id, used){
+  const it = ITEMS[id]; if (!it.g) return null;
+  const pool = modOf(it.n).items.filter(x => x.g === it.g && x.id !== id && !used.has(x.id) && !(S.items[x.id] && S.items[x.id].b > 0));
+  return pool.length ? pool[Math.floor(Math.random() * pool.length)].id : null;
+}
+function reviewOrder(d){
+  const t = today(), score = id => { const r = S.items[id]; return (t - (r.d || t)) + 2 * Math.max(0, (r.n || 0) - (r.c || 0)) + (r.b > 0 ? 0 : -5); };
+  const sorted = d.slice().sort((a, b) => score(b) - score(a)), out = [], mods = new Set();
+  sorted.forEach(id => { const n = ITEMS[id].n; if (!mods.has(n)) { mods.add(n); out.push(id); } });
+  sorted.forEach(id => { if (out.length < 30 && !out.includes(id)) out.push(id); });
+  return out.slice(0, 30);
+}
+function startReview(d, o){ o = o || {};
+  const ids = shuffle(reviewOrder(d)), used = new Set(ids), q = [];
+  ids.forEach(id => {
+    const r = S.items[id];
+    const sib = r.b >= 2 && Math.random() < .5 ? sibling(id, used) : null;
+    if (sib) { used.add(sib); q.push({id: sib, re: false, for: id}); } else q.push({id, re: false});
+  });
+  const fresh = shuffle(GRAM.concat(MODS.filter(m => m.n === 9)).flatMap(m => m.items.filter(it => !S.items[it.id] && !used.has(it.id)).map(it => it.id))).slice(0, Math.max(2, Math.round(q.length / 5)));
+  fresh.forEach(id => q.splice(Math.floor(Math.random() * (q.length + 1)), 0, {id, re: false}));
+  sess = {kind:'practice', mode:'review', title:'Повтор ошибок', back: o.back || '#review', q, i:0, right:0, total:q.length, log:[], round: o.round};
+  showItem();
+}
 function viewReview(){
-  const d = due(), cd = cardsDue(), t = today();
+  const d = due(), cd = cardsDue(), t = today(), rqd = rqDue();
   const all = Object.keys(S.items).filter(id => ITEMS[id] && S.items[id].b > 0);
   const learned = Object.keys(S.items).filter(id => S.items[id].m && !(S.items[id].b > 0)).length;
   const soon = all.filter(id => S.items[id].d > t).sort((x, y) => S.items[x].d - S.items[y].d);
   const byMod = MODS.map(m => [m, all.filter(id => ITEMS[id].n === m.n).length]).filter(x => x[1]);
-  app.innerHTML = '<h1>Повтор</h1><p class="sub">Только то, что ты ещё не знаешь. Пять верных ответов подряд в разные дни, и задание выучено.</p>' +
+  app.innerHTML = '<h1>Повтор</h1><p class="sub">Только то, что ты ещё не знаешь. Пять шагов в разные дни, и задание выучено. Ошибка откатывает на шаг-два назад, а иногда вместо старого задания придёт родственное на то же правило.</p>' +
+    (finalRun() ? '<div class="finalrun"><b>Финальный прогон.</b> До экзамена меньше двух недель: выученные задания возвращаются по одному разу.</div>' : '') +
     (d.length ? '<a class="cta" href="#" id="gr"><b>Ошибки в заданиях: ' + d.length + '</b><span>грамматика и слово в контексте</span></a>' : '') +
+    (rqd.length ? '<a class="cta" href="#" id="rqb"><b>Чтение и слушание: ' + rqd.length + '</b><span>вопросы, на которые ты ответил неверно</span></a>' : '') +
     (cd.length ? '<a class="cta" href="#" id="vc"><b>Слова: ' + cd.length + '</b><span>карточки на сегодня</span></a>' : '') +
-    (!d.length && !cd.length ? '<div class="empty"><b>На сегодня всё повторено</b>' + (soon.length ? 'Следующие задания вернутся ' + (S.items[soon[0]].d - t === 1 ? 'завтра' : 'через ' + plural(S.items[soon[0]].d - t, 'день', 'дня', 'дней')) + '.' : 'Ошибки появятся после первых тренировок.') + '</div>' : '') +
-    '<div class="stat"><div><b>' + all.length + '</b><span>ошибок в банке</span></div><div><b>' + learned + '</b><span>исправлено навсегда</span></div><div><b>' + cardsLearned() + '</b><span>слов выучено</span></div></div>' +
+    (!d.length && !cd.length && !rqd.length ? '<div class="empty"><b>На сегодня всё повторено</b>' + (soon.length ? 'Следующие задания вернутся ' + (S.items[soon[0]].d - t === 1 ? 'завтра' : 'через ' + plural(S.items[soon[0]].d - t, 'день', 'дня', 'дней')) + '.' : 'Ошибки появятся после первых тренировок.') + '</div>' : '') +
+    '<div class="stat"><div><b>' + all.length + '</b><span>ошибок в банке</span></div><div><b>' + learned + '</b><span>исправлено навсегда</span></div></div>' +
     (byMod.length ? '<h2>Где ошибки</h2><ul class="res">' + byMod.map(([m, c]) => '<li><a href="#m' + m.n + '-train">' + (m.n === 9 ? '' : m.n + '. ') + esc(m.title) + '</a>: ' + c + '</li>').join('') + '</ul>' : '');
-  const g = document.getElementById('gr'); if (g) g.onclick = e => { e.preventDefault(); startPractice({ids: shuffle(d).slice(0, 30), title: 'Повтор ошибок', back: '#review', mode: 'review'}); };
+  const g = document.getElementById('gr'); if (g) g.onclick = e => { e.preventDefault(); startReview(d); };
+  const rb = document.getElementById('rqb'); if (rb) rb.onclick = e => { e.preventDefault(); startRQ(rqd); };
   const v = document.getElementById('vc'); if (v) v.onclick = e => { e.preventDefault(); startCards(shuffle(cd).slice(0, 40), 'Повтор слов', '#review'); };
 }
 
@@ -743,10 +1024,9 @@ function viewCheck(){
     '<button class="mod btnmod" id="full"><span><span class="t">Пробный по грамматике</span><div class="p">все 8 типов · 75 заданий · 60 минут · балл из 40</div></span><span class="arrow">›</span></button>' +
     '<button class="mod btnmod" id="mix"><span><span class="t">Экспресс-проверка всех тем</span><div class="p">20 заданий: по 2 из каждого типа + слово в контексте · 15 минут</div></span><span class="arrow">›</span></button>' +
     '<button class="mod btnmod" id="rd"><span><span class="t">Текст на время</span><div class="p">чтение, 12 минут, следующий непрочитанный текст</div></span><span class="arrow">›</span></button>' +
-    '<a class="mod" href="#listen"><span><span class="t">Слушание</span><div class="p">новости на одно прослушивание</div></span><span class="arrow">›</span></a>' +
     '<a class="mod" href="#mocks"><span><span class="t">Мои пробные экзамены</span><div class="p">баллы по 5 частям из официальных вариантов</div></span><span class="arrow">›</span></a>' +
-    '<a class="mod" href="#progress"><span><span class="t">Прогресс и перенос</span><div class="p">статистика, перенос на другое устройство</div></span><span class="arrow">›</span></a></div>' +
-    '<h2>Мини-экзамен по одному типу</h2><div class="chips">' + GRAM.map(m => '<a class="chip" href="#m' + m.n + '-train">' + m.n + '. ' + esc(m.title) + '</a>').join('') + '</div>' +
+    '<a class="mod" href="#progress"><span><span class="t">Перенос на другое устройство</span><div class="p">код прогресса, сброс</div></span><span class="arrow">›</span></a></div>' +
+    '' +
     (fulls.length ? '<h2>Пробные по грамматике</h2><ul class="res">' + fulls.map(t => '<li>' + new Date(t.at).toLocaleDateString('ru-RU') + ': <b class="' + (t.score >= 24 ? 'good' : 'bad') + '">' + t.score + ' / 40</b> за ' + fmtTime(t.sec) + '</li>').join('') + '</ul>' : '');
   document.getElementById('full').onclick = () => {
     const ids = []; GRAM.forEach(m => ids.push(...shuffle(m.items.map(i => i.id)).slice(0, m.n === 2 ? 5 : 10)));
@@ -779,10 +1059,7 @@ function viewProgress(){
   const rows = MODS.map(m => { const a = acc(m.n), h = S.hist[m.n] || [], lt = S.tests.filter(t => t.n === m.n).slice(-1)[0];
     return '<tr><td><a href="#m' + m.n + '">' + (m.n === 9 ? 'Чт.5' : m.n) + '. ' + esc(m.title) + '</a></td><td class="' + (a == null ? '' : a >= .6 ? 'good' : 'bad') + '">' + (a == null ? '—' : pct(a)) + '</td><td>' + h.length + '</td><td>' + (lt ? lt.score + '/5' : '—') + '</td></tr>'; }).join('');
   const reads = window.TEXTS.map(t => { const h = S.read[t.id] || [], l = h[h.length - 1]; return '<tr><td>' + esc(t.title) + '</td><td>' + (l ? l.score + '/' + l.max : '—') + '</td><td>' + (l && l.wpm ? l.wpm : '—') + '</td></tr>'; }).join('');
-  app.innerHTML = back('#check', 'Проверка') + '<h1>Прогресс</h1>' +
-    '<div class="stat"><div><b>' + seenAll + '/' + total + '</b><span>заданий грамматики</span></div><div><b>' + ans + '</b><span>ответов всего</span></div><div><b>' + streak() + '</b><span>дней подряд</span></div></div>' +
-    '<h2>Задания</h2><div class="scroll"><table class="tbl"><tr><th>Тип</th><th>Точность</th><th>Ответов</th><th>Мини</th></tr>' + rows + '</table></div>' +
-    '<h2>Чтение</h2><div class="scroll"><table class="tbl"><tr><th>Текст</th><th>Баллы</th><th>Сл/мин</th></tr>' + reads + '</table></div>' +
+  app.innerHTML = back('#check', 'Проверка') + '<h1>Перенос и сброс</h1>' +
     '<h2>Перенос на другое устройство</h2><p class="note">Прогресс хранится в этом браузере. Скопируй код и вставь его на другом устройстве: данные объединятся.</p>' +
     '<div class="row"><button class="btn ghost" id="cp">Скопировать код прогресса</button></div><textarea class="io" id="io" placeholder="Сюда вставь код с другого устройства"></textarea>' +
     '<div class="row"><button class="btn ghost" id="im">Загрузить из кода</button><button class="btn ghost" id="rs">Сбросить всё</button></div><p class="note" id="msg"></p>';
@@ -800,6 +1077,7 @@ function merge(o){
   for (const d in o.days || {}) S.days[d] = Math.max(S.days[d] || 0, o.days[d]);
   for (const k in o.plan || {}) S.plan[k] = 1;
   for (const k in o.read || {}) if ((o.read[k] || []).length > (S.read[k] || []).length) S.read[k] = o.read[k];
+  for (const k in o.rq || {}) if (!S.rq[k] || (o.rq[k].n || 0) > (S.rq[k].n || 0)) S.rq[k] = o.rq[k];
   for (const k in o.listen || {}) if ((o.listen[k] || []).length > (S.listen[k] || []).length) S.listen[k] = o.listen[k];
   for (const k in o.drafts || {}) if (k !== 'cur' && newer(S.drafts[k], o.drafts[k])) S.drafts[k] = o.drafts[k];
   const seenL = new Set(S.log.map(e => e.t + '|' + (e.i || e.l || e.c))); (o.log || []).forEach(e => { if (!seenL.has(e.t + '|' + (e.i || e.l || e.c))) S.log.push(e); }); S.log.sort((x, y) => x.t - y.t);
@@ -891,6 +1169,7 @@ function lessonReview(s){
   updateBadge();
 }
 function lessonDone(s){
+  { const c = curWeek(); for (let j = c; j >= Math.max(0, c - 1); j--) if (WEEK[j] && WEEK[j].n === s.lessonN) { markStep(j, 'T'); break; } }
   const n = s.lessonN, m = modOf(n), wrong = s.log.filter(x => !x.ok);
   app.innerHTML = '<div class="bar"><a href="#m' + n + '">✕</a><span class="grow">Занятие: ' + esc(m.title) + '</span></div>' + stepper(5) +
     '<h1>Закрепление: ' + s.right + ' из ' + s.total + '</h1>' +
@@ -1005,28 +1284,46 @@ function viewReport(off){
   app.querySelectorAll('.seg button').forEach(b => b.onclick = () => viewReport(+b.dataset.o));
   document.getElementById('copy').onclick = async e => {
     const btn = e.currentTarget, msg = document.getElementById('msg');
-    try { await navigator.clipboard.writeText(txt); btn.classList.add('copied'); btn.lastChild.textContent = 'Скопировано'; msg.textContent = 'Теперь вставь отчёт в чат проекта.'; S.reportWeek = weekKey(off); save(); }
+    try { await navigator.clipboard.writeText(txt); btn.classList.add('copied'); btn.lastChild.textContent = 'Скопировано'; msg.textContent = 'Теперь вставь отчёт в чат проекта.'; S.reportWeek = weekKey(off); { const c = curWeek() - off; if (c >= 0) markStep(c, 'R'); } save(); }
     catch(err) { const pre = app.querySelector('pre.rep'); pre.closest('details').open = true; const r = document.createRange(); r.selectNodeContents(pre); const sel = getSelection(); sel.removeAllRanges(); sel.addRange(r); msg.textContent = 'Текст выделен ниже: скопируй его вручную.'; }
   };
 }
 
 /* ================= План ================= */
+function copyTxt(t, btn){
+  const ok = () => { const o = btn.textContent; btn.textContent = 'Скопировано'; btn.classList.add('copied'); setTimeout(() => { btn.textContent = o; btn.classList.remove('copied'); }, 2500); };
+  if (navigator.clipboard) navigator.clipboard.writeText(t).then(ok, () => { prompt('Скопируй текст:', t); }); else prompt('Скопируй текст:', t);
+}
 function viewPlan(){
   const W = window.PLAN, c = curWeek(), [dn, tot] = planDone();
-  app.innerHTML = '<h1>Путь к C1</h1><p class="sub">18 недель до экзамена 10–11 апреля. Сделано занятий: ' + dn + ' из ' + tot + '. Нажми на неделю, чтобы открыть занятия.</p>' +
+  const extra = (w, i) => { const x = w.s.map((s, k) => s ? [s, k] : null).filter(Boolean).filter(([s, k]) => !(WEEK[i] && WEEK[i].k === 'mock' && k === 0) && !(WEEK[i] && WEEK[i].n && k === 0));
+    return x.length ? '<div class="extra"><div class="k">Если есть свободное время</div>' + x.map(([s, k]) => { const ext = /^http/.test(s[3] || ''), body = '<b>' + esc(s[0]) + (ext ? ' <em class="pdf">PDF ↗</em>' : s[3] ? ' ›' : '') + '</b><span>' + esc(s[1]) + '</span>'; return s[3] ? '<a class="xs" href="' + s[3] + '"' + (ext ? ' target="_blank" rel="noopener"' : '') + '>' + body + '</a>' : '<div class="xs">' + body + '</div>'; }).join('') + '</div>' : ''; };
+  app.innerHTML = '<h1>Путь к C1</h1><p class="sub">Каждая неделя: час теории с Claude, два часа заданий (полтора по теме и полчаса повтора прошлых тем) и полчаса разбора ошибок с Claude. Сделано шагов: ' + dn + ' из ' + tot + '.</p>' +
     '<div class="progline"><i style="width:' + (dn / tot * 100) + '%"></i></div>' +
     '<ol class="route">' + W.map((w, i) => {
-      const d = P(w.d), done = w.s.filter((s, k) => s && S.plan[i + '-' + k]).length, all = w.s.filter(Boolean).length;
-      const cls = ['st', i < c ? 'past' : '', i === c ? 'now' : '', w.mock ? 'mock' : '', done === all ? 'full' : ''].join(' ');
-      return '<li class="' + cls + '"><details' + (i === c ? ' open' : '') + '><summary><span class="dot"></span><span class="wk">' + (i + 1) + '</span><span class="wt"><b>' + esc(w.t) + '</b>' + (w.mock ? '<span class="badge2">пробный</span>' : '') + (i === c ? '<span class="here">ты здесь</span>' : '') + '<span class="wd">' + fmtD(d) + ' – ' + fmtD(addD(d, 6)) + ' · ' + done + '/' + all + '</span></span></summary>' +
-        '<p class="wg">' + esc(w.g) + '</p>' + w.s.map((s, k) => s ? '<div class="sess' + (S.plan[i + '-' + k] ? ' dn' : '') + '"><input type="checkbox" class="chk" data-k="' + i + '-' + k + '"' + (S.plan[i + '-' + k] ? ' checked' : '') + ' aria-label="Сделано"><div><div class="k">' + KINDS[k] + '</div><div class="t">' + esc(s[0]) + '</div><div class="o">' + esc(s[1]) + '</div><div class="o"><b>Результат:</b> ' + esc(s[2]) + '</div>' + (s[3] ? (/^http/.test(s[3]) ? '<a class="go" href="' + s[3] + '" target="_blank" rel="noopener">Официальные варианты на certyfikatpolski.pl ↗</a>' : '<a class="go" href="' + s[3] + '">Открыть в приложении ›</a>') : '') + '</div></div>' : '<div class="sess free"><span></span><div><div class="k">' + KINDS[k] + '</div><div class="o">Свободно: праздничная неделя</div></div></div>').join('') + '</details></li>';
+      const d = P(w.d), st = weekSteps(i), done = STEPK.filter(k => stepDone(i, k)).length;
+      const cls = ['st', i < c ? 'past' : '', i === c ? 'now' : '', w.mock ? 'mock' : '', done === 3 ? 'full' : ''].join(' ');
+      const bl = blockRounds(i), bd = bl.filter(x => (S.blk[i] || {})[x.id]).length;
+      return '<li class="' + cls + '"><details' + (i === c ? ' open' : '') + '><summary><span class="dot"></span><span class="wk">' + (i + 1) + '</span><span class="wt"><b>' + esc(w.t) + '</b>' + (w.mock ? '<span class="badge2">пробный</span>' : '') + (i === c ? '<span class="here">ты здесь</span>' : '') + '<span class="wd">' + fmtD(d) + ' – ' + fmtD(addD(d, 6)) + ' · ' + done + '/3</span></span></summary>' +
+        '<p class="wg">' + esc(w.g) + '</p>' + STEPK.map(k => { const x = st[k], ext = x.href && /^http/.test(x.href);
+          return '<div class="sess' + (stepDone(i, k) ? ' dn' : '') + '"><input type="checkbox" class="chk" data-k="' + i + '-' + k + '"' + (stepDone(i, k) ? ' checked' : '') + ' aria-label="Сделано"><div><div class="k">' + STEPN[k] + '</div><div class="t">' + esc(x.t) + '</div><div class="o">' + esc(x.o) + (k === 'B' ? ' Раундов: ' + bd + ' из ' + bl.length + '.' : '') + '</div><div class="sbtn">' +
+            (x.claude ? '<button class="btn small" data-cp="' + i + '">Запрос для Claude</button>' : '') +
+            (x.href ? '<a class="btn small ghost" href="' + x.href + '"' + (ext ? ' target="_blank" rel="noopener">Официальный вариант, PDF ↗' : '>' + (k === 'T' ? 'Урок в приложении' : k === 'B' ? 'Открыть блок' : 'Отчёт недели')) + '</a>' : '') + '</div></div></div>'; }).join('') +
+        extra(w, i) + '</details></li>';
     }).join('') + '<li class="st exam"><div class="summ"><span class="dot"></span><span class="wk">!</span><span class="wt"><b>Экзамен C1</b><span class="wd">10–11 апреля 2027</span></span></div></li></ol>' +
-    '<p class="note">Официальные варианты для пробных: certyfikatpolski.pl. Каждое занятие по грамматике начинай с 5 минут «Повтора».</p>';
+    '<p class="note">Шаги отмечаются сами: теория после урока в приложении, задания после всех раундов блока, разбор после копирования отчёта. Можно отметить и вручную.</p>';
   app.querySelectorAll('.chk').forEach(ch => ch.onchange = () => { if (ch.checked) S.plan[ch.dataset.k] = 1; else delete S.plan[ch.dataset.k]; save(); ch.closest('.sess').classList.toggle('dn', ch.checked); });
+  app.querySelectorAll('[data-cp]').forEach(b => b.onclick = () => copyTxt(claudePrompt(+b.dataset.cp), b));
   const now = app.querySelector('.st.now'); if (now) setTimeout(() => now.scrollIntoView({block: 'center'}), 50);
 }
 
 window.addEventListener('hashchange', route);
+/* Ссылка на тот же адрес (например «Выйти» из теста, начатого на «Проверке») не меняет hash, поэтому перерисовываем сами */
+document.addEventListener('click', e => {
+  const a = e.target.closest && e.target.closest('a[href^="#"]');
+  if (!a || e.defaultPrevented || a.target) return;
+  if (a.getAttribute('href') === (location.hash || '#home')) { e.preventDefault(); route(); }
+});
 route();
 if ('serviceWorker' in navigator && location.protocol === 'https:' && !/claude|anthropic/.test(location.hostname)) navigator.serviceWorker.register('sw.js').catch(() => {});
 }

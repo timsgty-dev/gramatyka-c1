@@ -404,7 +404,7 @@ window.BANK = [
  {id:"a25", q:"Musisz ___ (odpowiadać/odpowiedzieć) na ten list do piątku.", a:["odpowiedzieć"], e:"Одно действие с результатом к сроку: сов. odpowiedzieć."},
  {id:"a26", q:"Ceny paliw wciąż ___ (rosnąć/wzrosnąć).", a:["rosną"], e:"«wciąż» = процесс: несов. rosną."},
  {id:"a27", q:"Umowa została ___ (podpisywać/podpisać) wczoraj w południe.", a:["podpisana"], e:"zostać + страдательное от сов.: podpisana."},
- {id:"a28", q:"Przez cały wieczór ___ (rozmawiać/porozmawiać) o polityce.", a:["rozmawialiśmy","rozmawiali","rozmawiały"], e:"«przez cały wieczór» = процесс: несов. rozmawialiśmy."},
+ {id:"a28", q:"Przez cały wieczór ___ (rozmawiać/porozmawiać) o polityce.", a:["rozmawialiśmy","rozmawiali","rozmawiały","rozmawiałem","rozmawiałam","rozmawiał","rozmawiała"], e:"«przez cały wieczór» = процесс: несов. rozmawialiśmy."},
  {id:"a29", q:"W ubiegłym roku liczba turystów ___ (rosnąć/wzrosnąć) o dziesięć procent.", a:["wzrosła"], e:"Итог за год: сов. wzrosła."}
  ]
 },

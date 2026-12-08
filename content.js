@@ -40,12 +40,12 @@ window.BANK.push({
  {id:"x12", q:"Prokuratura ___ śledztwo w tej sprawie.", o:["wszczęła","zrobiła","postawiła"], a:["wszczęła"], e:"wszcząć śledztwo — возбудить расследование."},
  {id:"x13", q:"Lekarz szybko ___ diagnozę.", o:["postawił","dał","zrobił"], a:["postawił"], e:"postawić diagnozę — поставить диагноз (как в русском)."},
  {id:"x14", q:"Bank nie chciał ___ mu kredytu.", o:["udzielić","zrobić","podać"], a:["udzielić"], e:"udzielić kredytu / odpowiedzi / pomocy — предоставить."},
- {id:"x15", q:"To pilna sprawa, która nie ___ zwłoki.", o:["cierpi","znosi","czeka"], a:["cierpi"], e:"nie cierpieć zwłoki — не терпеть отлагательства."},
+ {id:"x15", q:"To pilna sprawa, która nie ___ zwłoki.", o:["cierpi","toleruje","czeka"], a:["cierpi"], e:"nie cierpieć zwłoki — не терпеть отлагательства."},
  {id:"x16", q:"Biegaczka ___ rekord świata.", o:["pobiła","zbiła","wygrała"], a:["pobiła"], e:"pobić rekord — побить рекорд."},
  {id:"x17", q:"W tej sytuacji ___ w grę tylko jedno rozwiązanie.", o:["wchodzi","idzie","przychodzi"], a:["wchodzi"], e:"wchodzić w grę — рассматриваться как вариант."},
  {id:"x18", q:"Organizatorzy ___ wszelkich starań, by festiwal się udał.", o:["dołożyli","dodali","dali"], a:["dołożyli"], e:"dołożyć starań — приложить усилия."},
  {id:"x19", q:"Jego słowa często ___ się z prawdą.", o:["mijają","rozchodzą","odchodzą"], a:["mijają"], e:"mijać się z prawdą — расходиться с правдой (вежливо: лгать)."},
- {id:"x20", q:"Wyniki sprzedaży ___ nasze oczekiwania.", o:["przerosły","przeszły","wyrosły"], a:["przerosły"], e:"przerosnąć oczekiwania — превзойти ожидания."},
+ {id:"x20", q:"Wyniki sprzedaży ___ nasze oczekiwania.", o:["przerosły","dorosły","wyrosły"], a:["przerosły"], e:"przerosnąć oczekiwania — превзойти ожидания."},
  {id:"x21", q:"Decyzja sądu ___ szerokim echem w mediach.", o:["odbiła się","poszła","rozeszła się"], a:["odbiła się"], e:"odbić się szerokim echem — вызвать широкий резонанс."},
  {id:"x22", q:"Nie ___ sobie sprawy z zagrożenia.", o:["zdawał","dawał","robił"], a:["zdawał"], e:"zdawać sobie sprawę z — отдавать себе отчёт в."},
  {id:"x23", q:"Mieszkańcy ___ protest przeciwko budowie spalarni.", o:["złożyli","założyli","postawili"], a:["złożyli"], e:"złożyć protest / wniosek / skargę — подать."},
@@ -57,7 +57,7 @@ window.BANK.push({
  {id:"x29", q:"Wszyscy uczniowie ___ udział w konkursie.", o:["wzięli","zrobili","dali"], a:["wzięli"], e:"wziąć udział — принять участие."},
  {id:"x30", q:"Rząd ___ kroki, by ograniczyć inflację.", o:["podjął","postawił","dał"], a:["podjął"], e:"podjąć kroki / działania — предпринять шаги."},
  {id:"x31", q:"Ten zabytek ___ ważną rolę w historii miasta.", o:["odegrał","zagrał","zrobił"], a:["odegrał"], e:"odegrać rolę — сыграть роль (в переносном смысле)."},
- {id:"x32", q:"Kandydat nie ___ wszystkich warunków rekrutacji.", o:["spełnił","zrobił","wypełnił"], a:["spełnił"], e:"spełnić warunki / oczekiwania — выполнить условия. «wypełnić» — заполнить (formularz)."}
+ {id:"x32", q:"Kandydat nie ___ wszystkich warunków rekrutacji.", o:["spełnił","zrobił","zaspokoił"], a:["spełnił"], e:"spełnić warunki / oczekiwania — выполнить условия. «zaspokoić» сочетается с potrzeby, ciekawość, głód."}
  ]
 });
 
@@ -234,6 +234,30 @@ window.LISTEN = [
   ]}
 ];
 
+window.LISTEN_MATCH = {
+ id:"lm1", title:"Jak spędzasz wolny czas?",
+ speakers:[
+ {k:"A", text:"W weekendy prawie zawsze wyjeżdżam za miasto. Najbardziej lubię długie wędrówki po górach, nawet zimą. Po całym tygodniu przed komputerem po prostu muszę się porządnie zmęczyć fizycznie."},
+ {k:"B", text:"Wolny czas spędzam głównie z dziećmi. Chodzimy do kina, na basen, czasem do muzeum. Na własne hobby prawie nie mam czasu, ale nie narzekam, bo to dla mnie najważniejsze."},
+ {k:"C", text:"Od dwóch lat uczę się grać na wiolonczeli. Zaczęłam po pięćdziesiątce i wszyscy się dziwili, ale to była najlepsza decyzja ostatnich lat. Ćwiczę codziennie wieczorem."},
+ {k:"D", text:"Szczerze mówiąc, najchętniej nic nie robię. Leżę na kanapie, czytam kryminały albo oglądam seriale. Uważam, że odpoczynek wcale nie musi być produktywny."}
+ ],
+ opts:["Ta osoba zaczęła nowe hobby w dojrzałym wieku.","Ta osoba potrzebuje ruchu jako przeciwwagi dla pracy.","Ta osoba podporządkowuje czas wolny rodzinie.","Ta osoba nie czuje potrzeby, by czas wolny był pożyteczny.","Ta osoba uprawia sport zawodowo.","Ta osoba najchętniej podróżuje za granicę."],
+ key:{A:1, B:2, C:0, D:3},
+ e:{A:"«po całym tygodniu przed komputerem… muszę się zmęczyć fizycznie».", B:"«spędzam głównie z dziećmi… to dla mnie najważniejsze».", C:"«zaczęłam po pięćdziesiątce».", D:"«odpoczynek wcale nie musi być produktywny»."}
+};
+window.LISTEN_SHORT = {
+ id:"ls1", title:"Ogłoszenie muzeum",
+ text:"Muzeum Narodowe zaprasza na nową wystawę poświęconą polskiemu plakatowi. Ekspozycję można oglądać od wtorku do niedzieli, w godzinach od dziesiątej do osiemnastej. W poniedziałki muzeum jest nieczynne. Bilet normalny kosztuje trzydzieści złotych, a ulgowy dwadzieścia. W czwartki wstęp na wystawę jest bezpłatny. Oprowadzanie z przewodnikiem odbywa się w soboty o dwunastej. Obowiązują wcześniejsze zapisy przez internet.",
+ qs:[
+ {q:"Czemu jest poświęcona wystawa?", a:["polskiemu plakatowi","plakatowi polskiemu","plakatowi"], e:"«Czemu?» требует Dat: polskiemu plakatowi. Ответ «polski plakat» на экзамене не засчитали бы."},
+ {q:"Kiedy muzeum jest nieczynne?", a:["w poniedziałki","w poniedziałek"], e:"«W poniedziałki muzeum jest nieczynne»."},
+ {q:"Ile kosztuje bilet ulgowy?", a:["dwadzieścia złotych","20 złotych","20 zł","dwadzieścia zł","dwadzieścia","20"], e:"«a ulgowy dwadzieścia» (złotych)."},
+ {q:"W który dzień tygodnia można obejrzeć wystawę za darmo?", a:["w czwartek","w czwartki","czwartek"], e:"«W czwartki wstęp… jest bezpłatny». На «w który dzień» — w + Acc: w czwartek."},
+ {q:"Jak trzeba się zapisać na oprowadzanie?", a:["przez internet","przez Internet","online","internetowo"], e:"«zapisy przez internet»."}
+ ]
+};
+
 /* ---------- Карточки слов ---------- */
 window.DECKS = [
  {key:"rek", name:"Управление глаголов", note:"Для трансформаций (задание 2) и для письма.", cards:[
@@ -260,7 +284,7 @@ window.DECKS = [
  ["obawiać się","+ G — опасаться","Obawiam się konsekwencji."],
  ["ożenić się","z + I — жениться на","Ożenił się z Polką."],
  ["wyjść za mąż","za + A — выйти замуж за","Wyszła za mąż za Czecha."],
- ["grozić","komuś (D) + I — грозить чем","Grozi mu kara więzienia."],
+ ["grozić","komuś (D) czymś (I) — грозить чем; coś grozi komuś — кому-то грозит что-то","Szef groził mu zwolnieniem. / Grozi mu kara więzienia."],
  ["zapobiegać","+ D — предотвращать","Szczepienia zapobiegają chorobom."],
  ["przeciwdziałać","+ D — противодействовать","Trzeba przeciwdziałać przemocy."],
  ["towarzyszyć","+ D — сопровождать","Towarzyszył mu strach."],
@@ -335,14 +359,14 @@ window.DECKS = [
  ["zawód","профессия; разочарование (завод = fabryka)","Z zawodu jest lekarzem."],
  ["dworzec","вокзал (дворец = pałac)","Spotkajmy się na dworcu."],
  ["krzesło","стул (кресло = fotel)","Usiądź na krześle."],
- ["godzina","час (год = rok)","Czekam od godziny."],
+ ["rodzina","семья (родина = ojczyzna)","Mam dużą rodzinę."],
  ["jutro","завтра (утро = rano)","Do zobaczenia jutro."],
  ["gruby","толстый (грубый = niegrzeczny)","Czyta grubą książkę."],
  ["uważać","считать; быть внимательным (уважать = szanować)","Uważam, że masz rację."],
  ["owszem","да, конечно (не «отнюдь»)","— Znasz go? — Owszem."],
  ["list","письмо (лист = liść, kartka)","Dostałem list z urzędu."],
  ["pokój","комната; мир (покой = spokój)","Mam własny pokój."],
- ["żart","шутка (жар = gorączka, żar)","To był tylko żart."],
+ ["czaszka","череп (чашка = filiżanka)","Archeolodzy znaleźli ludzką czaszkę."],
  ["dynia","тыква (дыня = melon)","Zupa z dyni jest pyszna."]
  ]}
 ];
@@ -378,7 +402,20 @@ window.WRITING = {
  templates:[
  {name:"Sprawozdanie (отчёт)", body:`<p><b>Заголовок</b>: Sprawozdanie z… (wycieczki, konferencji, spotkania).</p><ol><li><b>Kiedy, gdzie, kto</b>: <i>W dniu 12 marca w auli szkoły odbyło się spotkanie z…</i></li><li><b>Przebieg</b> по порядку, прош. время: <i>Spotkanie rozpoczęło się od… Następnie… W dalszej części…</i></li><li><b>Najważniejsze punkty</b>: <i>Szczególne zainteresowanie wzbudziła…</i></li><li><b>Ocena</b> (коротко): <i>Spotkanie cieszyło się dużym zainteresowaniem.</i></li></ol><p>Безлично и объективно: минимум «я».</p>`},
  {name:"Przemówienie (речь)", body:`<ol><li><b>Обращение</b>: <i>Szanowni Państwo! Drodzy Koledzy!</i></li><li><b>Повод</b>: <i>Zebraliśmy się dziś, aby…</i></li><li><b>Основная часть</b>: 2–3 мысли, риторические вопросы, обращения к слушателям: <i>Czy zastanawialiście się kiedyś…?</i></li><li><b>Призыв / пожелание</b>: <i>Apeluję do Państwa… Życzę wszystkim…</i></li><li><b>Благодарность</b>: <i>Dziękuję za uwagę.</i></li></ol>`},
+ {name:"Charakterystyka (характеристика)", body:`<ol><li><b>Кто это</b> и откуда ты его знаешь: <i>Osobą, która wywarła na mnie ogromny wpływ, jest…</i></li><li><b>Внешность</b> коротко, 2–3 предложения.</li><li><b>Черты характера с доказательствами</b>: черта → поступок. <i>Jest osobą niezwykle cierpliwą, o czym świadczy fakt, że… · Wyróżnia się… · Cechuje go/ją…</i></li><li><b>Оценка и твоё отношение</b>: <i>Imponuje mi… · Dzięki niej nauczyłem się…</i></li></ol><p>Не перечисляй прилагательные списком: каждое качество подтверди примером.</p>`},
+ {name:"Tekst argumentacyjny (аргументация)", body:`<ol><li><b>Вступление</b>: проблема и твой <b>тезис</b> одним предложением.</li><li><b>2–3 аргумента</b>, каждый в своём абзаце: <i>Po pierwsze… Co więcej… Nie bez znaczenia jest także…</i> + пример.</li><li><b>Контраргумент</b> и ответ на него: <i>Zwolennicy przeciwnego poglądu twierdzą, że… Trudno się jednak z tym zgodzić, ponieważ…</i></li><li><b>Вывод</b>: <i>Wszystko to prowadzi do wniosku, że…</i></li></ol><p>Отличие от эссе по цитате: нет анализа цитаты, сразу к проблеме, короче.</p>`},
  {name:"List formalny (официальное письмо)", body:`<ol><li>Место и дата справа: <i>Gdańsk, 10 kwietnia 2027 r.</i></li><li>Обращение: <i>Szanowni Państwo,</i> / <i>Szanowny Panie Dyrektorze,</i> (после запятой с маленькой буквы)</li><li>Цель в первом предложении: <i>zwracam się z prośbą o…</i> / <i>piszę w sprawie…</i></li><li>Обоснование, факты.</li><li>Ожидание: <i>Liczę na pozytywne rozpatrzenie mojej prośby.</i></li><li>Прощание: <i>Z wyrazami szacunku</i> + подпись.</li></ol>`}
+ ],
+ short:[
+ {s:"I", g:"Ogłoszenie", n:100, t:"Twoja szkoła organizuje zbiórkę książek dla biblioteki w małej miejscowości. Napisz ogłoszenie, które zachęci uczniów do udziału."},
+ {s:"I", g:"Tekst argumentacyjny", n:300, t:"Czy szkoły powinny zrezygnować z ocen na rzecz opisowej informacji zwrotnej? Przedstaw i uzasadnij swoje stanowisko."},
+ {s:"I", g:"Przemówienie", n:150, t:"Jako przedstawiciel uczniów otwierasz szkolny festiwal nauki. Przygotuj krótkie przemówienie powitalne."},
+ {s:"I", g:"Tekst argumentacyjny", n:300, t:"Czy miasta powinny wprowadzić opłaty za wjazd samochodem do centrum? Przedstaw argumenty za i przeciw oraz własne zdanie."},
+ {s:"II", g:"Charakterystyka", n:180, t:"Opisz osobę, która miała duży wpływ na Twoje życie: jaka jest, po czym to widać i czego się od niej nauczyłeś."},
+ {s:"II", g:"Sprawozdanie", n:220, t:"Napisz do gazetki szkolnej sprawozdanie z wydarzenia kulturalnego lub sportowego, w którym niedawno uczestniczyłeś."},
+ {s:"II", g:"Recenzja", n:220, t:"Napisz recenzję filmu lub książki, którą poleciłbyś rówieśnikom."},
+ {s:"II", g:"Opowiadanie", n:180, t:"Napisz opowiadanie, które zaczyna się od zdania: „Tego dnia wszystko poszło inaczej, niż planowałem”."},
+ {s:"II", g:"Reklamacja", n:180, t:"Laptop kupiony w sklepie internetowym przestał działać po tygodniu. Napisz reklamację do sklepu."}
  ],
  topics:[
  "„Człowiek jest tym, co czyta.” Czy zgadzasz się z tą opinią? Uzasadnij swoje stanowisko.",
@@ -441,13 +478,13 @@ window.SPEAKING = {
    s: [грамматика, чтение, письмо/слушание/говорение]; каждое: [название, что делать, чему научишься, ссылка в приложении] */
 window.PLAN = [
 {d:'2026-12-07',t:'Диагностика',g:'Узнать стартовый уровень по всем частям',s:[
-['Грамматика образца 2017','60 минут по таймеру, 8 заданий, без словаря. Проверь по ключу и запиши баллы.','Увидишь, какие из 8 типов заданий проседают.','#check'],
-['Чтение образца 2017','60 минут, 5 заданий. Отмечай, сколько минут ушло на каждое.','Поймёшь, на каком типе теряешь время.','#read'],
+['Грамматика образца 2017','60 минут по таймеру, 8 заданий, без словаря. Проверь по ключу и запиши баллы.','Увидишь, какие из 8 типов заданий проседают.','https://certyfikatpolski.pl/'],
+['Чтение образца 2017','60 минут, 5 заданий. Отмечай, сколько минут ушло на каждое.','Поймёшь, на каком типе теряешь время.','https://certyfikatpolski.pl/'],
 ['Тетрадь ошибок','В приложении она ведётся сама: банк ошибок. Впиши баллы диагностики в «Мои пробные».','Система, по которой повторяем только твои ошибки.','#mocks']]},
 {d:'2026-12-14',t:'Склонение 1',g:'Трудные существительные (задание 8)',s:[
 ['Трудные существительные','ksiądz, książę, przyjaciel, tydzień, ręka, oko/ucho, muzeum, Włochy. Pyzik + задание 8 из образца 2019.','Склонять там, где слух подводит: muzeów, książęta, przyjaciół.','#m8'],
 ['TAK / NIE / BI','NIE: текст говорит обратное. BI: текст об этом молчит. Задание из образца 2019.','Перестанешь путать NIE и BI.','#read-r1'],
-['Слушание: диагностика','Слушание образца 2017 целиком, 30 минут.','Стартовый балл слушания.','#listen']]},
+['Слушание: диагностика','Слушание образца 2017 целиком, 30 минут.','Стартовый балл слушания.','https://certyfikatpolski.pl/']]},
 {d:'2026-12-21',t:'Склонение 2',g:'Местоимения и мужско-личные формы',s:[
 ['Местоимения и мужско-личные формы','który, jakikolwiek, wszelki, niektóry, one; Węgrzy, Polacy. Задание 8 из мая 2021.','Безошибочные формы местоимений и мужско-личного рода.','#m8'],
 null,
@@ -465,7 +502,7 @@ null,
 ['Вставка фрагментов','Ищи связки на стыках: местоимения, союзы, повтор слов. Задание из марта 2022.','Видишь, как сшит текст.','#read-r3'],
 ['Каркас эссе','Тезис, вступление, вывод и связки для аргументации.','Готовые рамки для любого эссе.','#vocab-lac']]},
 {d:'2027-01-18',t:'Пробный 1',g:'Вариант ноября 2022, все письменные части',mock:1,s:[
-['Пробный экзамен: ноябрь 2022','Слушание, чтение, грамматика, письмо по таймеру. Можно в 2 дня.','Первый честный срез уровня.',''],
+['Пробный экзамен: ноябрь 2022','Слушание, чтение, грамматика, письмо по таймеру. Можно в 2 дня.','Первый честный срез уровня.','https://certyfikatpolski.pl/'],
 ['Проверка по ключу','Посчитай баллы по частям и впиши в «Мои пробные».','Видишь, какая часть ближе всего к 24.','#mocks'],
 ['Эссе на проверку','Пришли мне эссе из пробного.','Балл письма по официальным критериям.','']]},
 {d:'2027-01-25',t:'Прилагательные',g:'Образование прилагательных (задание 4)',s:[
@@ -478,14 +515,14 @@ null,
 ['Эссе № 1','400 слов на цитату из прошлого варианта.','Первое полное эссе с моей проверкой.','#write-pad']]},
 {d:'2027-02-08',t:'Причастия 2',g:'Деепричастия -ąc и -wszy',s:[
 ['Деепричастия','-ąc и -wszy/-łszy, правило одного подлежащего. Задание 6 из июня 2021.','zapoznawszy się, odnalazłszy, odpowiadając.','#m6'],
-['Скорость: чтение мая 2021','Весь раздел за 60 минут.','Укладываешься в 12 минут на задание.','#read'],
+['Скорость: чтение мая 2021','Весь раздел за 60 минут.','Укладываешься в 12 минут на задание.','https://certyfikatpolski.pl/'],
 ['Слушание: краткие ответы','Сопоставление говорящих и ответы в форме, согласованной с вопросом (май 2021).','Не теряешь баллы на форме ответа.','#listen']]},
 {d:'2027-02-15',t:'Вид глагола 1',g:'Когда совершенный, когда несовершенный (задание 7)',s:[
 ['Правила вида','Одно завершённое действие против процесса и повтора; zacząć/przestać + несов.; nie + императив. Задание 7 из образца 2019 и мая 2021.','Выбираешь вид по правилу, а не наугад.','#m7'],
-['Скорость: чтение июня 2021','Весь раздел за 60 минут.','Стабильная скорость.','#read'],
+['Скорость: чтение июня 2021','Весь раздел за 60 минут.','Стабильная скорость.','https://certyfikatpolski.pl/'],
 ['Говорение: задание 1','Монолог по картинке или заметке, 4–5 минут, запись на телефон.','Говоришь структурно: тезис, примеры, вывод.','#speak']]},
 {d:'2027-02-22',t:'Пробный 2',g:'Вариант апреля 2023 + устная часть',mock:1,s:[
-['Пробный экзамен: апрель 2023','Все 4 письменные части по таймеру.','Проверка после половины пути.',''],
+['Пробный экзамен: апрель 2023','Все 4 письменные части по таймеру.','Проверка после половины пути.','https://certyfikatpolski.pl/'],
 ['Устная часть','Задания образца 2019: 10 минут подготовки, запись.','Балл говорения.','#speak'],
 ['Таблица баллов','Сравни с пробным 1.','Видишь рост по каждой части.','#mocks']]},
 {d:'2027-03-01',t:'Вид глагола 2',g:'Трудные пары и формы -no/-to',s:[
@@ -494,7 +531,7 @@ null,
 ['Эссе № 2','400 слов, с учётом замечаний к эссе № 1.','Меньше ошибок в языке.','#write-pad']]},
 {d:'2027-03-08',t:'Союзы и частицы',g:'Связки и частицы (задание 5)',s:[
 ['Союзы и частицы','wprawdzie… ale, nie tylko… lecz także, место bowiem и zaś, jakoby, chyba że, skoro. Задание 5 из 3 вариантов.','Различаешь похожие связки по смыслу и позиции.','#m5'],
-['Скорость: чтение ноября 2023','Весь раздел за 60 минут.','Читаешь быстрее, чем в декабре.','#read'],
+['Скорость: чтение ноября 2023','Весь раздел за 60 минут.','Читаешь быстрее, чем в декабре.','https://certyfikatpolski.pl/'],
 ['Говорение: задание 2','Пересказ текста и своё мнение, запись.','Пересказ без пересказа «слово в слово».','#speak']]},
 {d:'2027-03-15',t:'Трансформации 1',g:'Управление глаголов (задание 2)',s:[
 ['Управление глаголов','Список из всех вариантов: przyczyniać się do, zawdzięczać, sprzyjać, polegać na, liczyć się z. Задание 2 из 3 вариантов.','Перестраиваешь предложение без потери смысла.','#m2'],
@@ -503,9 +540,9 @@ null,
 {d:'2027-03-22',t:'Трансформации 2',g:'Номинализация, сложное → простое',s:[
 ['Номинализация','Сложное предложение → простое через существительное. Задания 2 из марта 2022 и ноября 2023.','Самое «дорогое» задание: 1 балл за предложение.','#m2'],
 null,
-['Слушание: ноябрь 2023','Весь раздел, как на экзамене.','Уверенный балл слушания.','#listen']]},
+['Слушание: ноябрь 2023','Весь раздел, как на экзамене.','Уверенный балл слушания.','https://certyfikatpolski.pl/']]},
 {d:'2027-03-29',t:'Пробный 3',g:'Генеральная репетиция: апрель 2024',mock:1,s:[
-['Пробный экзамен: апрель 2024','Все части за один день, в реальном порядке и времени.','Последняя проверка перед экзаменом.',''],
+['Пробный экзамен: апрель 2024','Все части за один день, в реальном порядке и времени.','Последняя проверка перед экзаменом.','https://certyfikatpolski.pl/'],
 ['Устная часть','Две темы, запись, моя оценка.','Знаешь свой балл говорения.','#speak'],
 ['Итоговая таблица','Определяем одну самую слабую часть.','Знаешь, чем заняться в последнюю неделю.','#mocks']]},
 {d:'2027-04-05',t:'Финиш',g:'Точечная доработка и отдых',s:[

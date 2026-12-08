@@ -1,0 +1,111 @@
+/* VOICE: сосредоточенный тренажёр, без шума
+   IDEA: экзаменационный лист, проверенный красной ручкой
+   PICTURE: большая шкала «грамматика /40» с порогом 24 на главной; карточка задания
+   COLOUR and TYPE: белый лист, чернила, красный экзаменатора; Onest + PT Serif для польского текста
+   LAYOUT: одна колонка до 640px, крупные цели под палец */
+:root{color-scheme:light dark;
+--bg:light-dark(#ffffff,#121216);--paper:light-dark(#f3f4f6,#1c1c22);--ink:light-dark(#16161d,#ececf1);
+--mute:light-dark(#5d5f6b,#a2a4b0);--line:light-dark(#dfe1e6,#2e2f37);
+--red:light-dark(#d4213d,#ff5a6e);--redbg:light-dark(#fdecef,#3a1820);
+--ok:light-dark(#18804a,#4fd08a);--okbg:light-dark(#e7f6ee,#15301f);
+--warn:light-dark(#9a6200,#f0b443);--warnbg:light-dark(#fff4dc,#33280f)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html{-webkit-text-size-adjust:100%}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 Onest,system-ui,sans-serif;overflow-x:clip;
+padding-bottom:env(safe-area-inset-bottom)}
+a{color:inherit}
+.top{position:sticky;top:0;z-index:5;display:flex;align-items:center;justify-content:space-between;gap:12px;
+padding:calc(8px + env(safe-area-inset-top)) max(16px,env(safe-area-inset-right)) 8px max(16px,env(safe-area-inset-left));
+background:var(--bg);border-bottom:1px solid var(--line)}
+.brand{display:flex;align-items:center;gap:8px;text-decoration:none;font-weight:700}
+.mark{background:var(--red);color:#fff;border-radius:8px;padding:2px 7px;font-size:14px}
+.top nav{display:flex;gap:4px}
+.top nav a{text-decoration:none;padding:10px 12px;border-radius:10px;font-weight:500;font-size:15px}
+.top nav a.on{background:var(--paper)}
+.badge{display:inline-block;min-width:20px;padding:0 6px;margin-left:4px;border-radius:10px;background:var(--red);color:#fff;font-size:12px;line-height:20px;text-align:center}
+main{max-width:640px;margin:0 auto;padding:16px max(16px,env(safe-area-inset-left)) 48px}
+h1{font-size:30px;line-height:1.1;margin:8px 0 6px;text-wrap:balance}
+h2{font-size:20px;margin:28px 0 10px}
+h4{margin:18px 0 6px}
+.sub{color:var(--mute);margin:0 0 14px}
+.loading{color:var(--mute)}
+/* Главная шкала */
+.score{background:var(--paper);border-radius:18px;padding:18px}
+.score .big{font-size:clamp(44px,13vw,64px);font-weight:700;line-height:1}
+.score .big small{font-size:22px;color:var(--mute);font-weight:500}
+.meter{position:relative;height:14px;border-radius:7px;background:var(--line);margin:14px 0 6px;overflow:visible}
+.meter i{position:absolute;inset:0 auto 0 0;border-radius:7px;background:var(--ink)}
+.meter.pass i{background:var(--ok)}.meter.fail i{background:var(--red)}
+.meter b{position:absolute;top:-5px;bottom:-5px;width:2px;background:var(--ink)}
+.legend{display:flex;justify-content:space-between;color:var(--mute);font-size:13px}
+.row{display:flex;gap:10px;flex-wrap:wrap;margin-top:14px}
+.btn{appearance:none;border:0;border-radius:12px;min-height:48px;padding:12px 18px;font:600 16px/1.2 Onest,system-ui,sans-serif;
+background:var(--ink);color:var(--bg);cursor:pointer;text-decoration:none;display:inline-flex;align-items:center;justify-content:center;gap:8px}
+.btn.red{background:var(--red);color:#fff}
+.btn.ghost{background:transparent;color:var(--ink);box-shadow:inset 0 0 0 1.5px var(--line)}
+.btn.wide{width:100%}
+.btn:disabled{opacity:.45}
+.btn:focus-visible,.key:focus-visible,input:focus-visible,.opt:focus-visible,.mod:focus-visible{outline:3px solid var(--red);outline-offset:2px}
+.stat{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin-top:14px}
+.stat div{background:var(--bg);border-radius:12px;padding:10px}
+.stat b{display:block;font-size:22px}.stat span{color:var(--mute);font-size:13px}
+/* Список модулей */
+.mods{display:grid;gap:8px}
+.mod{display:grid;grid-template-columns:36px minmax(0,1fr) auto;gap:12px;align-items:center;padding:12px;border-radius:14px;
+border:1px solid var(--line);text-decoration:none}
+.mod .n{width:36px;height:36px;border-radius:10px;background:var(--paper);display:grid;place-items:center;font-weight:700}
+.mod .t{font-weight:600;line-height:1.25}.mod .p{font-size:13px;color:var(--mute)}
+.mod .pct{font-weight:700;font-size:18px;text-align:right}
+.mini{height:5px;border-radius:3px;background:var(--line);margin-top:6px;position:relative}
+.mini i{position:absolute;inset:0 auto 0 0;border-radius:3px;background:var(--ink)}
+.mini b{position:absolute;left:60%;top:-3px;bottom:-3px;width:2px;background:var(--mute)}
+.good{color:var(--ok)}.bad{color:var(--red)}
+/* Вкладки модуля */
+.tabs{display:flex;gap:4px;background:var(--paper);padding:4px;border-radius:12px;margin:12px 0 16px}
+.tabs button{flex:1;appearance:none;border:0;background:transparent;color:var(--ink);font:600 15px Onest,sans-serif;min-height:42px;border-radius:9px;cursor:pointer}
+.tabs button.on{background:var(--bg);box-shadow:0 1px 3px rgba(0,0,0,.12)}
+.rule p,.rule li{font-size:16px}
+.rule ul,.rule ol{padding-left:20px}
+.rule li{margin:6px 0}
+.rule i{font-family:"PT Serif",Georgia,serif}
+.tbl{border-collapse:collapse;font-size:14px;width:100%}
+.tbl td,.tbl th{border-bottom:1px solid var(--line);padding:7px 8px;text-align:left;vertical-align:top}
+.tbl th{font-size:13px;color:var(--mute);font-weight:600}
+.scroll{overflow-x:auto;margin:8px 0}
+.trap{background:var(--redbg);border-radius:12px;padding:12px 14px;margin:16px 0;font-size:15px}
+.fmt{background:var(--paper);border-radius:12px;padding:12px 14px;font-size:15px;margin-bottom:14px}
+/* Карточка задания */
+.bar{display:flex;align-items:center;gap:10px;color:var(--mute);font-size:14px;margin-bottom:10px}
+.bar .track{flex:1;height:6px;background:var(--line);border-radius:3px;position:relative}
+.bar .track i{position:absolute;inset:0 auto 0 0;background:var(--red);border-radius:3px}
+.card{border:1px solid var(--line);border-radius:18px;padding:18px}
+.tag{font-size:13px;color:var(--mute);margin-bottom:8px}
+.src{font-family:"PT Serif",Georgia,serif;font-size:18px;line-height:1.5;padding-bottom:12px;margin-bottom:12px;border-bottom:1px dashed var(--line)}
+.word{display:inline-block;background:var(--paper);border-radius:8px;padding:2px 8px;font-weight:600;margin-bottom:10px}
+.q{font-family:"PT Serif",Georgia,serif;font-size:20px;line-height:1.55}
+.gap{display:inline-block;min-width:80px;border-bottom:2px solid var(--red);color:var(--red);font-weight:700;padding:0 4px}
+input.ans{width:100%;margin-top:14px;font:18px/1.3 "PT Serif",Georgia,serif;padding:13px 14px;border-radius:12px;border:1.5px solid var(--line);background:var(--bg);color:var(--ink)}
+.keys{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}
+.key{appearance:none;border:0;background:var(--paper);color:var(--ink);font:600 18px "PT Serif",serif;min-width:44px;height:44px;border-radius:10px;cursor:pointer}
+.opts{display:grid;gap:8px;margin-top:14px}
+.opt{appearance:none;text-align:left;border:1.5px solid var(--line);background:var(--bg);color:var(--ink);border-radius:12px;min-height:48px;padding:10px 14px;font:18px "PT Serif",serif;cursor:pointer}
+.opt.sel{border-color:var(--ink)}
+.opt.right{border-color:var(--ok);background:var(--okbg)}
+.opt.wrong{border-color:var(--red);background:var(--redbg)}
+.fb{margin-top:14px;border-radius:12px;padding:12px 14px}
+.fb.ok{background:var(--okbg)}.fb.no{background:var(--redbg)}.fb.warn{background:var(--warnbg)}
+.fb h3{margin:0 0 4px;font-size:17px}
+.fb .right{font-family:"PT Serif",serif;font-size:18px;font-weight:700}
+.fb .yours{font-family:"PT Serif",serif;text-decoration:line-through;color:var(--red)}
+.fb p{margin:6px 0 0}
+.actions{display:flex;gap:10px;margin-top:14px;flex-wrap:wrap}
+.actions .btn{flex:1}
+.res{list-style:none;padding:0;margin:0}
+.res li{border-bottom:1px solid var(--line);padding:10px 0;font-size:15px}
+.res .q{font-size:16px}
+.note{color:var(--mute);font-size:14px}
+textarea.io{width:100%;min-height:110px;font:13px/1.4 ui-monospace,monospace;padding:10px;border-radius:12px;border:1.5px solid var(--line);background:var(--bg);color:var(--ink)}
+.empty{text-align:center;padding:28px 12px;background:var(--paper);border-radius:18px}
+.empty b{display:block;font-size:20px;margin-bottom:4px}
+@media (prefers-reduced-motion:no-preference){.fb{animation:pop .18s ease-out}@keyframes pop{from{transform:translateY(4px);opacity:0}}}

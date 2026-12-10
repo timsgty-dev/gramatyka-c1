@@ -2,7 +2,7 @@
 'use strict';
 /* ================= основа ================= */
 const KEY = 'c1pl.v1';
-const EXAM = new Date(2027, 3, 10);
+const EXAM = new Date(2027, 3, 24), EXAM_TXT = '24–25 апреля 2027';
 const INT = {1:1, 2:3, 3:7, 4:16, 5:35};
 const LETTERS = ['ą','ć','ę','ł','ń','ó','ś','ź','ż'];
 const MODS = window.BANK, GRAM = MODS.filter(m => m.n <= 8), LEX = MODS.find(m => m.n === 9);
@@ -163,7 +163,7 @@ const WEEK = [
   {n:1, f:['n-gen','n-ins','n-dat','n-loc','n-5plus','n-date','n-ord']}, {n:1, f:['n-col','n-agr234','n-polt','n-mo','n-oba']},
   {n:3}, {k:'mock'}, {n:4}, {n:6, f:['i-acy','i-pass']}, {n:6, f:['i-wszy','i-ac']},
   {n:7, f:['a-perf','a-impf','a-phase']}, {k:'mock'}, {n:7, f:['a-no','a-imper','a-fut','a-zost']}, {n:5},
-  {n:2, f:['t-dat','t-gen','t-ins','t-acc','t-loc']}, {n:2, f:['t-ngen','t-gen']}, {k:'mock'}, {k:'final'}
+  {n:2, f:['t-dat','t-gen','t-ins','t-acc','t-loc']}, {n:2, f:['t-ngen','t-gen']}, {k:'weak'}, {k:'weak'}, {k:'mock'}, {k:'final'}
 ];
 const STEPK = ['T', 'B', 'R'];
 const STEPN = {T: 'Теория с Claude · 1 час', B: 'Задания · 2 часа', R: 'Разбор с Claude · 30 минут'};
@@ -171,9 +171,9 @@ function weekSteps(i){
   const w = window.PLAN[i], W = WEEK[i] || {}, m = W.n ? modOf(W.n) : null;
   const T = W.k === 'mock' ? {t: w.s[0] ? w.s[0][0] : 'Пробный экзамен', o: 'Официальный вариант целиком, по времени. Баллы впиши в «Мои пробные».', href: (w.s[0] && w.s[0][3]) || 'https://certyfikatpolski.pl/'}
     : W.k === 'diag' ? {t: 'Как устроен экзамен C1', o: 'Пять частей, порог 24 из 40 в каждой. Разбери с Claude формат и восемь типов грамматики.', claude: 1}
-    : W.k === 'final' ? {t: 'Слабые места', o: 'С Claude пройдись по правилам из «Моих правил» и по ошибкам из последних отчётов.', claude: 1}
-    : {t: m.title, o: 'Разбери тему с Claude, затем в приложении: правило, диагностика и закрепление ошибок.', href: '#lesson-' + W.n, claude: 1};
-  const B = {t: W.n ? 'Блок заданий: ' + m.title : W.k === 'mock' ? 'Работа над ошибками пробного' : W.k === 'diag' ? 'Диагностика всех частей' : 'Финальный прогон', o: W.n ? '1,5 часа по теме недели и 30 минут на повтор прошлых тем.' : W.k === 'diag' ? 'Пробный по грамматике, чтение, слушание и экспресс-проверка: стартовая точка.' : W.k === 'mock' ? 'Повтор банка ошибок, баллы пробного и проверка грамматики в приложении.' : 'Банк ошибок, генеральная репетиция и экспресс-проверка.', href: '#block-' + i};
+    : W.k === 'final' || W.k === 'weak' ? {t: 'Слабые места', o: 'С Claude пройдись по трём самым слабым типам: приложение само подставит точность, твои правила и последние ошибки.', claude: 1}
+    : {t: m.title, o: 'Разбери с Claude: ' + w.p + '. Затем в приложении: правило, диагностика и закрепление ошибок.', href: '#lesson-' + W.n, claude: 1};
+  const B = {t: W.n ? 'Блок заданий: ' + m.title : W.k === 'mock' ? 'Работа над ошибками пробного' : W.k === 'diag' ? 'Диагностика всех частей' : W.k === 'weak' ? 'Прогон по слабым местам' : 'Финальный прогон', o: W.n ? '1,5 часа по теме недели и 30 минут на повтор прошлых тем.' : W.k === 'diag' ? 'Пробный по грамматике, чтение, слушание и экспресс-проверка: стартовая точка.' : W.k === 'mock' ? 'Повтор банка ошибок, баллы пробного и проверка грамматики в приложении.' : 'Банк ошибок, пробный по грамматике и экспресс-проверка.', href: '#block-' + i};
   const Rr = {t: 'Отчёт для Claude', o: 'Скопируй отчёт недели и обсуди с Claude закономерности ошибок. Новые правила впиши в «Мои правила».', href: '#report'};
   return {T, B, R: Rr};
 }
@@ -185,12 +185,114 @@ function nextSession(){
 }
 function planDone(){ let n = 0; window.PLAN.forEach((w, i) => STEPK.forEach(k => { if (stepDone(i, k)) n++; })); return [n, window.PLAN.length * 3]; }
 function markStep(i, k){ if (i != null && !S.plan[i + '-' + k]) { S.plan[i + '-' + k] = 1; save(); } }
+/* ---- запросы для Claude ---- */
+const STRICT = 'Проверяй строго, как на экзамене: неверное окончание или пропущенный диакритический знак (ą, ę, ó, ł, ś, ż, ź, ć, ń) считается ошибкой. Но если мой ответ отличается от твоего и тоже правильный, засчитай его.';
+const DOUBT = 'Если сомневаешься в форме или норма допускает два варианта, скажи прямо, назови вариант, безопасный для экзамена, и посоветуй проверить его в словаре (sgjp.pl для форм, wsjp.pl для употребления).';
+const NOTES_WARN = ' (это мои заметки, в них могут быть ошибки; если правило неверно, скажи)';
+const REPORT_TASK = [
+  'Найди не больше 3 главных закономерностей в моих ошибках. Закономерность — это минимум 2 похожие ошибки с одной причиной; одиночные ошибки и опечатки просто перечисли одной строкой. Типы ошибок определило приложение, перепроверь их сам. Для каждой закономерности:',
+  '1) объясни по-русски, что я делаю не так и почему;',
+  '2) дай короткое правило для «Моих правил»: не длиннее 2 строк плюс польский пример. Подпиши, к какой теме его вставить, и не повторяй правила, которые у меня уже есть. Если моё правило неверно, скажи;',
+  '3) дай 4 новых задания в формате экзамена на эту ошибку. Ключ сразу не показывай: дождись моих ответов, потом проверь.',
+  STRICT,
+  DOUBT,
+  'Если ошибок мало, скажи, на какую часть экзамена стоит сдвинуть следующую неделю.'
+].join('\n');
+const promptHead = () => 'Я готовлюсь к государственному экзамену по польскому языку на уровне C1 (' + EXAM_TXT + ', порог 24 из 40 в каждой части).';
+/* вторая неделя той же темы: {i, p, past} или null */
+function pairWeek(i){
+  const n = (WEEK[i] || {}).n; if (!n) return null;
+  const j = WEEK.findIndex((x, k) => k !== i && x.n === n);
+  return j < 0 ? null : {i: j, p: window.PLAN[j].p, past: j < i};
+}
+/* три самых слабых типа грамматики: точность по последним 20 ответам, минимум 10 ответов */
+function weakTypes(){
+  return GRAM.filter(m => (S.hist[m.n] || []).length >= 10).map(m => ({m, a: acc(m.n)})).sort((x, y) => x.a - y.a).slice(0, 3);
+}
+/* последние неисправленные ошибки по типу */
+function openErrors(n, k){
+  const last = {}; S.log.forEach(e => { if (e.i && ITEMS[e.i] && ITEMS[e.i].n === n) last[e.i] = e; });
+  return Object.values(last).filter(e => !e.ok).sort((x, y) => y.t - x.t).slice(0, k);
+}
+const itemLine = it => (it.src ? it.src + ' [' + it.w + '] → ' : '') + it.q;
 function claudePrompt(i){
-  const w = window.PLAN[i], W = WEEK[i] || {}, m = W.n ? modOf(W.n) : null, notes = W.n && S.notes[W.n] ? S.notes[W.n].trim() : '';
-  return 'Я готовлюсь к государственному экзамену по польскому языку на уровне C1 (10 апреля 2027, порог 24 из 40 в каждой части). Неделя ' + (i + 1) + ': «' + w.t + '» — ' + w.g + '.\n' +
-    (m ? 'Тема: ' + m.title + ' (' + m.pl + '). Формат на экзамене: ' + m.fmt + '\n' : '') +
-    (notes ? 'Мои правила по этой теме, которые мы уже составили:\n' + notes + '\n' : '') +
-    '\nСделай со мной часовое занятие по-русски:\n1. Объясни правило с примерами на польском, отдельно исключения и ловушки для русскоязычных.\n2. Давай мне по одному короткому заданию в формате экзамена (8–10 штук), жди моего ответа, проверяй и объясняй ошибку.\n3. По моим ошибкам найди закономерность и сформулируй 3–5 коротких правил для моей заметки «Мои правила».';
+  const k = (WEEK[i] || {}).k;
+  return k === 'diag' ? introPrompt(i) : WEEK[i] && WEEK[i].n ? topicPrompt(i) : weakPrompt(i);
+}
+function introPrompt(i){
+  return [promptHead() + ' Это неделя ' + (i + 1) + ', начало подготовки.', '',
+    'Факты об экзамене (опирайся на них и не добавляй других цифр):',
+    '- слушание: 30–40 минут; чтение: 60 минут; грамматика: 60 минут, 8 заданий; письмо: 90 минут; говорение: до 20 минут и около 10 минут подготовки;',
+    '- каждая часть даёт 40 баллов, нужно набрать не меньше 24 в каждой. Провал одной части — провал всего экзамена.', '',
+    'Восемь типов грамматических заданий:',
+    ...GRAM.map(m => m.n + '. ' + m.title + ' (' + m.pl + '): ' + m.fmt), '',
+    'Проведи вводное занятие по-русски, примеры на польском:',
+    '1. По каждому из 8 типов коротко: что требуется, один пример с решением и главная ловушка для русскоязычных. Не больше 5 строк на тип.',
+    '2. Скажи, в каком порядке решать 8 заданий за 60 минут и сколько времени давать каждому.',
+    '3. Ответь на мои вопросы.',
+    'Правила тем подробно не объясняй: каждая тема будет в свою неделю. Проверочных заданий не давай: диагностику я пройду в приложении.', '',
+    DOUBT].join('\n');
+}
+function topicPrompt(i){
+  const w = window.PLAN[i], m = modOf(WEEK[i].n), pr = pairWeek(i), pool = poolOf(i), ex = pool.find(it => WEEK[i].f && it.g === WEEK[i].f[0]) || pool[0], notes = (S.notes[m.n] || '').trim();
+  return [promptHead() + ' Сейчас занимаемся только грамматикой, задание ' + m.n + '.', '',
+    'Неделя ' + (i + 1) + ': «' + w.t + '».',
+    'Тема: ' + m.title + ' (' + m.pl + ').',
+    'Разбери на этом занятии все пункты: ' + w.p + '.',
+    pr && (pr.past ? 'Уже пройдено на неделе ' + (pr.i + 1) + ', заново не объясняй: ' : 'Пока не разбирай, это будет на неделе ' + (pr.i + 1) + ': ') + pr.p + '.',
+    'Формат на экзамене: ' + m.fmt + (m.n === 2 ? '' : ' Чаще всего это связный текст с пропусками.'),
+    'Пример, чтобы ты видел тип ответа (само задание не повторяй): ' + itemLine(ex) + ' Ответ: ' + ex.a[0] + '.',
+    !!notes && '\nМои правила по этой теме' + NOTES_WARN + ':\n' + notes,
+    '', 'Проведи часовое занятие по-русски, примеры на польском:',
+    '1. Теория, примерно на 15 минут чтения. По каждому пункту: правило, 1–2 примера, ловушка для русскоязычных. Показывай только те формы, где легко ошибиться, а не полные таблицы. Основы уровня A2–B1 не объясняй.',
+    '2. Практика: 10 заданий такого же типа, уровень C1, по одному. Жди моего ответа и не показывай ответ заранее. Задания должны покрыть все пункты' + (pr && pr.past ? ', а последние 2 возьми на повторение уже пройденного' : '') + '.',
+    '3. ' + STRICT + ' Ошибку объясни в 1–2 фразах и дай одно новое похожее задание.',
+    '4. Итог: какие пункты я усвоил, какие нет. Потом 3–5 правил для заметки «Мои правила»: каждое не длиннее 2 строк плюс польский пример' + (notes ? ', без повтора тех, что уже есть' : '') + '.',
+    '', 'Не уходи в другие темы и части экзамена. ' + DOUBT].filter(x => typeof x === 'string').join('\n');
+}
+function weakPrompt(i){
+  const wk = weakTypes(), fin = WEEK[i].k === 'final', L = [];
+  L.push(promptHead() + ' Неделя ' + (i + 1) + ': ' + (fin ? 'до экзамена несколько дней, нового не учим, закрепляем слабые места.' : 'запасная, закрепляем слабые места.'), '');
+  if (!wk.length) L.push('Данных о слабых типах пока мало. Сначала спроси меня, какие темы грамматики даются хуже всего, и работай с ними.');
+  else {
+    L.push('Мои самые слабые типы заданий по грамматике (точность по последним ответам в приложении):');
+    wk.forEach(({m, a}) => {
+      const notes = (S.notes[m.n] || '').trim(), er = openErrors(m.n, 5);
+      L.push('', '### ' + m.title + ' (' + m.pl + '): ' + Math.round(a * 100) + '%', 'Формат: ' + m.fmt);
+      if (notes) L.push('Мои правила' + NOTES_WARN + ':', notes);
+      if (er.length) { L.push('Последние ошибки:'); er.forEach(e => L.push('- ' + itemLine(ITEMS[e.i]) + ' Мой ответ: «' + e.a + '», верно: «' + ITEMS[e.i].a[0] + '».')); }
+    });
+  }
+  L.push('', 'Проведи часовое занятие по-русски:',
+    '1. По каждому слабому типу: 3–4 самые важные ловушки, по одной строке. Опирайся на мои правила и ошибки.',
+    '2. 15 заданий в формате экзамена только по этим типам, по одному. Жди моего ответа и не показывай ответ заранее.',
+    '3. ' + STRICT + ' На каждую ошибку дай одно новое похожее задание.',
+    '4. В конце: ' + (fin ? 'шпаргалка на одну страницу для повторения накануне экзамена.' : 'что уже держится, а к чему вернуться на следующей неделе.'),
+    '', (fin ? 'Не вводи новые темы. ' : '') + DOUBT);
+  return L.join('\n');
+}
+function essayPrompt(tp, text){
+  return [promptHead() + ' Проверь мою письменную работу.',
+    'Набор ' + tp.s + ', жанр: ' + tp.g + ', нужный объём: около ' + tp.n + ' слов. Приложение насчитало в моём тексте: ' + words(text) + '. Сам слова не пересчитывай.',
+    'Тема: ' + tp.t, '',
+    'Оценивай только по этим критериям, всего 40 баллов: выполнение задания 10 (тема, жанр, объём), языковые ресурсы 18 (лексика, разнообразие конструкций), языковая правильность 12 (грамматика, орфография, пунктуация).',
+    'По-русски:',
+    '1. Балл по каждому критерию с коротким объяснением и сумма. Порог 24.',
+    '2. Все ошибки таблицей: фрагмент → исправление → почему. Верные, но непривычные обороты ошибкой не считай.',
+    '3. До 5 правил по ошибкам, которые повторяются: каждое не длиннее 2 строк плюс польский пример.',
+    '4. 3–5 замен в моём тексте, которые поднимут языковые ресурсы и подходят к этому жанру.',
+    'Работу целиком не переписывай. ' + DOUBT, '', 'Мой текст:', text].join('\n');
+}
+function speakPrompt(k, p){
+  return [promptHead() + ' Оцени мой устный ответ по расшифровке.',
+    k === 1 ? 'Задание 1, монолог на тему: ' + p : 'Задание 2: пересказать текст своими словами и высказать мнение.\nТекст: ' + p.t + '\nВопрос: ' + p.q, '',
+    'Критерии: выполнение задания 10' + (k === 1 ? '' : ' (пересказ 5, мнение 5)') + ', грамматика 8, лексика и стиль 8. Всего 26 баллов. Произношение и беглость по тексту не оценивай.',
+    'По-русски:',
+    '1. Балл по каждому критерию с коротким объяснением.',
+    '2. Ошибки таблицей: фрагмент → исправление → почему. Это устная речь: повторы и незаконченные фразы отметь отдельно, а не как ошибки грамматики.',
+    '3. Чего не хватает в структуре: тезис, аргументы с примерами, ' + (k === 1 ? 'другая точка зрения' : 'пересказ своими словами') + ', вывод.',
+    '4. 5 готовых фраз, которые улучшили бы именно этот ответ.',
+    DOUBT, '', 'Расшифровка (я сверил её с записью):', ''].join('\n');
 }
 
 /* ---- блок заданий на 2 часа ---- */
@@ -244,7 +346,7 @@ function blockRounds(i){
     {id: 'mix', t: 'Экспресс-проверка', sub: '20 заданий всех типов', min: 15, run: mix('mix')}];
   return [
     {id: 'rev', t: 'Банк ошибок', sub: 'всё, что ещё не выучено', min: 30, run: () => reviewRound(i, back)},
-    {id: 'full', t: 'Пробный по грамматике', sub: 'генеральная репетиция', min: 60, run: full('full')},
+    {id: 'full', t: 'Пробный по грамматике', sub: 'все 8 типов, 75 заданий, балл из 40', min: 60, run: full('full')},
     {id: 'mix', t: 'Экспресс-проверка', sub: '20 заданий всех типов', min: 15, run: mix('mix')},
     link('read', 'Текст на время', 'чтение, 12 минут', 15, '#read')];
 }
@@ -401,7 +503,7 @@ function viewModule(n, tab){
   const box = document.getElementById('tab');
   const lb = document.getElementById('lesson'); if (lb) lb.onclick = () => startLesson(n);
   if (tab === 'rule') {
-    box.innerHTML = notesHTML(n) + '<div class="fmt"><b>На экзамене:</b> ' + esc(m.fmt) + '</div><div class="rule">' + m.rule + '</div>' + notesEditor(n) + '<div class="row"><button class="btn red wide" id="go">К заданиям</button></div>';
+    box.innerHTML = notesHTML(n) + '<div class="fmt"><b>На экзамене:</b> ' + esc(m.fmt + (m.here ? ' ' + m.here : '')) + '</div><div class="rule">' + m.rule + '</div>' + notesEditor(n) + '<div class="row"><button class="btn red wide" id="go">К заданиям</button></div>';
     bindNotes(n);
     document.getElementById('go').onclick = () => { history.replaceState(null, '', '#m' + n + '-train'); route(); };
     return;
@@ -850,7 +952,7 @@ function viewWrite(tab){
     '<textarea id="pad" class="pad" spellcheck="false" lang="pl" placeholder="Pisz tutaj…">' + esc(dr.text || '') + '</textarea>' +
     '<div class="wc"><span id="wc"></span><span class="note">Сохраняется автоматически</span></div>' +
     '<h2>Самопроверка</h2><div class="checks">' + CHECKLIST.map((c, i) => '<label><input type="checkbox" data-i="' + i + '"' + ((dr.chk || [])[i] ? ' checked' : '') + '> ' + esc(c) + '</label>').join('') + '</div>' +
-    '<div class="row"><button class="btn wide" id="cp">Скопировать текст</button></div><p class="note" id="msg">Скопируй текст и пришли мне в чат проекта: проверю по критериям 10/18/12 и разберу ошибки.</p>';
+    '<div class="row"><button class="btn wide" id="cp">Скопировать запрос для Claude</button></div><p class="note" id="msg">В запросе уже есть тема, критерии 10/18/12 и твой текст. Вставь его в чат с Claude.</p>';
   const pad = document.getElementById('pad'), wc = document.getElementById('wc');
   const upd = () => { const n = pad.value.trim() ? words(pad.value) : 0; wc.innerHTML = '<b class="' + (n >= tp.n * 0.9 && n <= tp.n * 1.1 ? 'good' : '') + '">' + n + '</b> / ' + tp.n + ' слов'; };
   upd();
@@ -863,9 +965,10 @@ function viewWrite(tab){
     every(() => { const el = document.getElementById('clock'); if (!el) return; const r = (end - Date.now()) / 1000; el.textContent = r > 0 ? fmtTime(r) : 'Время вышло'; el.className = 'clockbig' + (r < 600 ? ' bad' : ''); });
   };
   document.getElementById('cp').onclick = async () => {
-    const txt = 'Pisanie, zestaw ' + tp.s + ' (' + tp.g + ', ok. ' + tp.n + ' słów). Temat: ' + tp.t + '\n\n' + pad.value + '\n\nПроверь по критериям 10/18/12, перечисли ошибки с исправлениями и объясни их по-русски.';
-    try { await navigator.clipboard.writeText(txt); document.getElementById('msg').textContent = 'Скопировано. Вставь в чат проекта.'; }
-    catch(e) { pad.select(); document.getElementById('msg').textContent = 'Текст выделен: скопируй его вручную.'; }
+    if (!pad.value.trim()) { document.getElementById('msg').textContent = 'Сначала напиши текст: без него проверять нечего.'; return; }
+    const txt = essayPrompt(tp, pad.value.trim());
+    try { await navigator.clipboard.writeText(txt); document.getElementById('msg').textContent = 'Скопировано. Вставь в чат с Claude.'; }
+    catch(e) { prompt('Скопируй текст:', txt); }
   };
 }
 
@@ -891,16 +994,18 @@ function speakTask(k){
   const Sp = window.SPEAKING;
   document.querySelectorAll('.seg.wide button').forEach((b, i) => b.classList.toggle('sel', i === k - 1));
   const box = document.getElementById('task');
-  let html;
-  if (k === 1) { const p = Sp.task1[Math.floor(Math.random() * Sp.task1.length)]; html = '<div class="card"><div class="tag">Wypowiedź na temat</div><p class="q">' + esc(p) + '</p></div>'; }
-  else { const p = Sp.task2[Math.floor(Math.random() * Sp.task2.length)]; html = '<div class="card"><div class="tag">Przeczytaj, streść i wyraź opinię</div><p class="q small">' + esc(p.t) + '</p><p><b>' + esc(p.q) + '</b></p></div>'; }
+  let html, topic;
+  if (k === 1) { const p = topic = Sp.task1[Math.floor(Math.random() * Sp.task1.length)]; html = '<div class="card"><div class="tag">Wypowiedź na temat</div><p class="q">' + esc(p) + '</p></div>'; }
+  else { const p = topic = Sp.task2[Math.floor(Math.random() * Sp.task2.length)]; html = '<div class="card"><div class="tag">Przeczytaj, streść i wyraź opinię</div><p class="q small">' + esc(p.t) + '</p><p><b>' + esc(p.q) + '</b></p></div>'; }
   box.innerHTML = html +
     '<div class="row"><button class="btn ghost" id="other">Другая тема</button></div>' +
     '<div class="timers"><button class="btn" id="prep">Подготовка 5:00</button><button class="btn red" id="talk">Говорю 4:00</button></div><div class="clockbig" id="clock"></div>' +
     '<div class="row"><button class="btn ghost" id="rec">● Записать себя</button></div><div id="player"></div>' +
+    '<div class="row"><button class="btn ghost wide" id="cpsp">Скопировать запрос для Claude</button></div><p class="note">Вставь запрос в чат с Claude и допиши в конец расшифровку ответа. Сначала сверь её с записью: автоматическая расшифровка может исправить твои ошибки.</p>' +
     '<h2>Оцени себя после ответа</h2><div class="checks">' +
     ['Был тезис и вывод', 'Два аргумента с примерами', (k === 1 ? 'Рассмотрел другую точку зрения' : 'Пересказал своими словами, не читая'), 'Не было долгих пауз', 'Использовал 3+ фразы из списка', 'Проверил окончания в сложных местах'].map(c => '<label><input type="checkbox"> ' + esc(c) + '</label>').join('') + '</div>';
   document.getElementById('other').onclick = () => speakTask(k);
+  document.getElementById('cpsp').onclick = e => copyTxt(speakPrompt(k, topic), e.currentTarget);
   const run = (sec, label) => { const end = Date.now() + sec * 1000; every(() => { const el = document.getElementById('clock'); if (!el) return; const r = (end - Date.now()) / 1000; el.textContent = r > 0 ? label + ': ' + fmtTime(r) : label + ': время вышло'; }); };
   document.getElementById('prep').onclick = () => run(300, 'Подготовка');
   document.getElementById('talk').onclick = () => { run(240, 'Монолог'); S.speak = (S.speak || 0) + 1; bump(); save(); };
@@ -1142,7 +1247,7 @@ function startLesson(n){
   const m = modOf(n);
   app.innerHTML = '<div class="bar"><a href="#m' + n + '" aria-label="Выйти">✕</a><span class="grow">Занятие: ' + esc(m.title) + '</span></div>' + stepper(1) +
     '<h1>Шаг 1. Теория</h1><p class="sub">Даже если кажется знакомым: правило подкрепляет то, что ты чувствуешь на слух. Прочитай внимательно, особенно ловушки.</p>' +
-    notesHTML(n) + '<div class="fmt"><b>На экзамене:</b> ' + esc(m.fmt) + '</div><div class="rule">' + m.rule + '</div>' +
+    notesHTML(n) + '<div class="fmt"><b>На экзамене:</b> ' + esc(m.fmt + (m.here ? ' ' + m.here : '')) + '</div><div class="rule">' + m.rule + '</div>' +
     '<div class="sticky"><button class="btn red wide" id="go">Правило повторил, к диагностике</button></div>';
   document.getElementById('go').onclick = () => {
     const ids = pickDiag(m, n === 2 ? 4 : 8);
@@ -1261,10 +1366,10 @@ function buildReport(w){
   L.push('## Точность по типам заданий (эта неделя → прошлая)');
   const mods = Object.keys(w.byMod);
   if (!mods.length) L.push('Заданий не было.');
-  mods.forEach(n => { const x = w.byMod[n], m = modOf(+n); L.push('- ' + (n == 9 ? 'Чтение 5, ' : n + '. ') + m.title + ' (' + m.pl + '): ' + (x.n ? pc(x.ok, x.n) + ' из ' + x.n : 'не решал') + ' → прошлая: ' + (x.pn ? pc(x.pok, x.pn) + ' из ' + x.pn : '—')); });
+  mods.forEach(n => { const x = w.byMod[n], m = modOf(+n); L.push('- ' + (n == 9 ? m.title + ' (чтение, задание 5)' : n + '. ' + m.title + ' (' + m.pl + ')') + ': ' + (x.n ? pc(x.ok, x.n) + ' из ' + x.n : 'не решал') + ' → прошлая: ' + (x.pn ? pc(x.pok, x.pn) + ' из ' + x.pn : '—')); });
   if (w.lessons.length) L.push('Занятий по шагам: ' + w.lessons.length + ' (' + w.lessons.map(l => modOf(l.n).title + ', диагностика ' + l.diag + '/' + l.of).join('; ') + ').');
   const tl = Object.entries(w.types).sort((a, b) => b[1] - a[1]);
-  if (tl.length) { L.push(''); L.push('## Типы ошибок (автоматически)'); tl.forEach(([t, c]) => L.push('- ' + t + ': ' + c)); }
+  if (tl.length) { L.push(''); L.push('## Типы ошибок (автоматическая догадка приложения, может быть неверной)'); tl.forEach(([t, c]) => L.push('- ' + t + ': ' + c)); }
   L.push('');
   L.push('## Ошибки недели');
   if (!w.errs.length) L.push('Ошибок нет.');
@@ -1297,9 +1402,11 @@ function buildReport(w){
     w.tests.forEach(t => L.push('- ' + (t.n === 'full' ? 'Пробный по грамматике: ' + t.score + '/40' : 'Мини-экзамен «' + modOf(t.n).title + '»: ' + t.score + '/5') + ', ' + fmtTime(t.sec)));
     w.mocks.forEach(m => L.push('- ' + m.name + ': слушание ' + (m.l ?? '—') + ', чтение ' + (m.r ?? '—') + ', грамматика ' + (m.g ?? '—') + ', письмо ' + (m.w ?? '—') + ', говорение ' + (m.s ?? '—')));
   }
+  const nts = Object.keys(grp).filter(n => (S.notes[n] || '').trim());
+  if (nts.length) { L.push(''); L.push('## Мои правила по темам с ошибками'); nts.forEach(n => L.push('### ' + modOf(+n).title + '\n' + S.notes[n].trim())); }
   L.push('');
   L.push('## Что сделать');
-  L.push('Найди закономерности в моих ошибках (не разбирай каждую отдельно, если причина одна). Для каждой закономерности: 1) объясни по-русски, что я делаю не так и почему, 2) дай короткое правило, которое я вставлю в приложение в раздел «Мои правила», 3) дай 3–5 новых заданий в формате экзамена именно на эту ошибку, с ключом в конце. Если ошибок мало, скажи, на какую часть экзамена стоит сдвинуть следующую неделю.');
+  L.push(REPORT_TASK);
   return L.join('\n');
 }
 function viewReport(off){
@@ -1329,7 +1436,7 @@ function copyTxt(t, btn){
   if (navigator.clipboard) navigator.clipboard.writeText(t).then(ok, () => { prompt('Скопируй текст:', t); }); else prompt('Скопируй текст:', t);
 }
 const MONTHS = ['Январь','Февраль','Март','Апрель','Май','Июнь','Июль','Август','Сентябрь','Октябрь','Ноябрь','Декабрь'];
-function weekTag(i){ const W = WEEK[i] || {}; return W.n ? ['q-red', 'Грамматика'] : W.k === 'mock' ? ['q-amber', 'Пробный'] : W.k === 'diag' ? ['q-blue', 'Все части'] : ['q-violet', 'Финиш']; }
+function weekTag(i){ const W = WEEK[i] || {}; return W.n ? ['q-red', 'Грамматика'] : W.k === 'mock' ? ['q-amber', 'Пробный'] : W.k === 'diag' ? ['q-blue', 'Все части'] : W.k === 'weak' ? ['q-blue', 'Запас'] : ['q-violet', 'Финиш']; }
 function ring(v, tot){ const r = 30, c = 2 * Math.PI * r, f = tot ? v / tot : 0; return '<svg class="ring" viewBox="0 0 72 72"><circle cx="36" cy="36" r="' + r + '" class="rbg"/><circle cx="36" cy="36" r="' + r + '" class="rfg" stroke-dasharray="' + (c * f).toFixed(1) + ' ' + c.toFixed(1) + '"/><text x="36" y="34" text-anchor="middle" class="rv">' + v + '</text><text x="36" y="48" text-anchor="middle" class="rt">из ' + tot + '</text></svg>'; }
 function viewPlan(){
   const W = window.PLAN, c = curWeek(), [dn, tot] = planDone(), ns = nextSession(), cw = W[c], st = weekSteps(c);
@@ -1357,7 +1464,7 @@ function viewPlan(){
       '<p class="wg">' + esc(w.g) + '</p><div class="wsteps">' + STEPK.map(k => '<label class="wst"><input type="checkbox" class="chk" data-k="' + i + '-' + k + '"' + (stepDone(i, k) ? ' checked' : '') + '><span><b>' + SN[k][0] + ' · ' + SN[k][1] + '</b> ' + esc(weekSteps(i)[k].t) + '</span></label>').join('') + '</div>' +
       '<div class="sbtn">' + (weekSteps(i).T.claude ? '<button class="btn small" data-cp="' + i + '">Запрос для Claude</button>' : '') + '<a class="btn small ghost" href="#block-' + i + '">Блок заданий</a>' + (m && weekSteps(i).T.href ? '<a class="btn small ghost" href="' + weekSteps(i).T.href + '" target="_blank" rel="noopener">Вариант, PDF ↗</a>' : '') + '</div>' + (i !== c ? extra(w, i) : '') + '</details>';
   });
-  html += (mon === 3 ? '' : '<div class="mon">Апрель</div>') + '<div class="wk2 mile exam"><div class="sumx"><span class="wn ok">!</span><span class="wtt"><b>Экзамен C1</b><span>10–11 апреля 2027</span></span></div></div></div>';
+  html += (mon === 3 ? '' : '<div class="mon">Апрель</div>') + '<div class="wk2 mile exam"><div class="sumx"><span class="wn ok">!</span><span class="wtt"><b>Экзамен C1</b><span>' + EXAM_TXT + '</span></span></div></div></div>';
   app.innerHTML = html;
   const nx = document.getElementById('nx'); if (nx) nx.onclick = () => { const x = weekSteps(ns[0])[ns[1]]; if (x.href && /^http/.test(x.href)) window.open(x.href, '_blank', 'noopener'); else if (x.href) location.hash = x.href; else copyTxt(claudePrompt(ns[0]), nx); };
   app.querySelectorAll('.pchk').forEach(b => b.onclick = () => { const k = b.dataset.k; if (S.plan[k]) delete S.plan[k]; else S.plan[k] = 1; save(); viewPlan(); });
